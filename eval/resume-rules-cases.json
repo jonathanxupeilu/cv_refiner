@@ -8,7 +8,52 @@
   },
   "usage": "rules 定义判定口径；goldenSet 为正样本（应通过），badcases 为负样本（应被诊断并修正）。ruleId 一一对应。check.auto=true 表示可程序化判定。",
   "config": {
-    "topSchools": ["清华", "北大", "复旦", "上海交大", "上海交通大学", "浙江大学", "南京大学", "中国科学技术大学", "中科大", "中国人民大学", "北京航空航天大学", "同济大学", "哈尔滨工业大学", "西安交通大学", "武汉大学", "华中科技大学", "中山大学", "北京理工大学", "东南大学", "厦门大学", "四川大学", "电子科技大学", "天津大学", "南开大学", "北京师范大学", "华东师范大学", "中国科学院大学", "香港大学", "香港中文大学", "香港科技大学", "香港城市大学", "香港理工大学", "斯坦福", "哈佛", "MIT", "麻省理工", "加州伯克利", "卡内基梅隆", "CMU", "牛津", "剑桥", "帝国理工", "苏黎世联邦理工", "ETH"],
+    "topSchools": [
+      "清华",
+      "北大",
+      "复旦",
+      "上海交大",
+      "上海交通大学",
+      "浙江大学",
+      "南京大学",
+      "中国科学技术大学",
+      "中科大",
+      "中国人民大学",
+      "北京航空航天大学",
+      "同济大学",
+      "哈尔滨工业大学",
+      "西安交通大学",
+      "武汉大学",
+      "华中科技大学",
+      "中山大学",
+      "北京理工大学",
+      "东南大学",
+      "厦门大学",
+      "四川大学",
+      "电子科技大学",
+      "天津大学",
+      "南开大学",
+      "北京师范大学",
+      "华东师范大学",
+      "中国科学院大学",
+      "香港大学",
+      "香港中文大学",
+      "香港科技大学",
+      "香港城市大学",
+      "香港理工大学",
+      "斯坦福",
+      "哈佛",
+      "MIT",
+      "麻省理工",
+      "加州伯克利",
+      "卡内基梅隆",
+      "CMU",
+      "牛津",
+      "剑桥",
+      "帝国理工",
+      "苏黎世联邦理工",
+      "ETH"
+    ],
     "businessHintPattern": "[（(][^）)]{4,40}(SaaS|科技|服务|平台|系统|软件|数据|金融|零售|电商|医疗|教育|制造|物流|供应链|广告|游戏|社交|内容|AI|智能|互联网|解决方案|行业|客户|企业|业务)[^）)]*[）)]",
     "businessHintNote": "R04 确定性化：所有公司名后须有括号业务说明（行业/产品/客户），消除「知名度」主观阈值。知名公司补一句亦无害。"
   },
@@ -18,7 +63,10 @@
       "category": "篇幅",
       "text": "不要超过 2 页，最好 1 页搞定",
       "severity": "mid",
-      "fields": ["resumeBase", "rewrite"],
+      "fields": [
+        "resumeBase",
+        "rewrite"
+      ],
       "check": {
         "auto": true,
         "logic": "估算交付简历字数与 bullet 总数：golden ≈ 600-800 字 / ≤14 条 bullet；badcase >2000 字或 >30 条 bullet 判失败。页数需渲染后人工确认。"
@@ -29,7 +77,10 @@
       "category": "结构顺序",
       "text": "毕业 5 年之后如果不是顶尖学校（清北复交 / 海外名校），请把教育背景放最后面",
       "severity": "mid",
-      "fields": ["resumeBase.education", "positioning.yearsBand"],
+      "fields": [
+        "resumeBase.education",
+        "positioning.yearsBand"
+      ],
       "check": {
         "auto": true,
         "logic": "确定性判定：从 education period 取最早毕业年，毕业年限 = 当前年 - 毕业年；若 >5 且学校名不含 config.topSchools 任一项 → education 必须是简历最后一个板块。学校名单可维护，无需 LLM。"
@@ -40,7 +91,10 @@
       "category": "表达重心",
       "text": "毕业 3 年后不要强调自己工具用得好",
       "severity": "mid",
-      "fields": ["resumeBase.skills", "resumeBase.capabilityByStyle"],
+      "fields": [
+        "resumeBase.skills",
+        "resumeBase.capabilityByStyle"
+      ],
       "check": {
         "auto": true,
         "logic": "毕业年限 >3 时，技能/能力区出现「精通/熟练/掌握」+ 工具名（Axure / Visio / Excel / PPT / SQL 等）组合判失败；工具仅作为实现手段一句带过为通过。"
@@ -51,7 +105,9 @@
       "category": "信息补充",
       "text": "如果不是知名公司，用一句话说明公司业务干啥的",
       "severity": "low",
-      "fields": ["resumeBase.experience[].company"],
+      "fields": [
+        "resumeBase.experience[].company"
+      ],
       "check": {
         "auto": true,
         "logic": "确定性判定：所有公司名所在行或紧邻行须匹配 config.businessHintPattern（括号内含行业/产品/客户关键词）。已确定性化——取消「知名度」主观阈值，所有公司统一补一句业务说明，知名公司补一句亦无害。"
@@ -62,7 +118,10 @@
       "category": "数据表达",
       "text": "数据成果不要写整数：禁止裸整数百分比（50% / 30%），改用精确值（30.2%）或带边界表述（增长超过 30%）",
       "severity": "high",
-      "fields": ["resumeBase.experience[].bullets", "rewrite[].after"],
+      "fields": [
+        "resumeBase.experience[].bullets",
+        "rewrite[].after"
+      ],
       "check": {
         "auto": true,
         "logic": "正则匹配裸整数百分比 (?<![超过约近至>])\\b\\d{1,3}%\\b，命中判失败；精确小数（\\d+\\.\\d%）或「超过/约/近 + 整数%」为通过。无真实数据时必须用 X / Y / N 占位，不得编造精确值。"
@@ -73,7 +132,9 @@
       "category": "求职意向",
       "text": "求职岗位写一个",
       "severity": "high",
-      "fields": ["resumeBase.intention.line"],
+      "fields": [
+        "resumeBase.intention.line"
+      ],
       "check": {
         "auto": true,
         "logic": "intention.line 中出现「/」「、」「或」「｜」连接 ≥2 个岗位名判失败；仅 1 个岗位（可带方向括号）为通过。"
@@ -84,10 +145,14 @@
       "category": "求职意向",
       "text": "求职岗位要和自己的经历有关系",
       "severity": "high",
-      "fields": ["resumeBase.intention", "matching.rows", "positioning"],
+      "fields": [
+        "resumeBase.intention",
+        "matching.rows",
+        "positioning"
+      ],
       "check": {
-        "auto": false,
-        "logic": "目标岗位的核心要求须在经历/项目中有可归因证据；完全无证据（如投算法岗但经历全为实施交付）判失败，需补迁移叙事或更换目标岗位。"
+        "auto": true,
+        "logic": "LLM as Judge：输入 {role, requirements[], experiences[]}，输出 {relevant,evidence,gap}；≥2 条核心要求有可归因证据判相关，软技能/兴趣不算证据。Skill 评测集 8/8 通过（eval/r07-judge-cases.json）。"
       }
     },
     {
@@ -95,7 +160,11 @@
       "category": "结构顺序",
       "text": "岗位经历要用逆序写",
       "severity": "mid",
-      "fields": ["resumeBase.experience", "resumeBase.projects", "resumeBase.education"],
+      "fields": [
+        "resumeBase.experience",
+        "resumeBase.projects",
+        "resumeBase.education"
+      ],
       "check": {
         "auto": true,
         "logic": "解析每条 period 起始年份，须严格递减（含「至今」视为最大）；出现递增或未排序判失败。"
@@ -106,7 +175,10 @@
       "category": "个人品牌",
       "text": "个人评价、自我优势是自己的核心品牌，突出关键词",
       "severity": "mid",
-      "fields": ["resumeBase.summaryByStyle", "resumeBase.capabilityByStyle"],
+      "fields": [
+        "resumeBase.summaryByStyle",
+        "resumeBase.capabilityByStyle"
+      ],
       "check": {
         "auto": true,
         "logic": "出现「性格开朗 / 认真负责 / 善于沟通 / 学习能力强 / 吃苦耐劳」等空泛形容词判失败；应为 3-6 个可验证的能力关键词，每个带证据锚点。"
