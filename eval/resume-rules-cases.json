@@ -152,7 +152,7 @@
       ],
       "check": {
         "auto": true,
-        "logic": "LLM as Judge：输入 {role, requirements[], experiences[]}，输出 {relevant,evidence,gap}；≥2 条核心要求有可归因证据判相关，软技能/兴趣不算证据。Skill 评测集 8/8 通过（eval/r07-judge-cases.json）。"
+        "logic": "LLM as Judge：输入 {role, requirements[], experiences[]}，输出 {relevant,evidence,gap}；≥2 条核心要求有可归因证据判相关，软技能/兴趣不算证据。评测集 8/8 通过（eval/r07-judge-cases.json）。"
       }
     },
     {
