@@ -6,6 +6,20 @@ This file provides guidance to CodeBuddy Code when working with code in this rep
 
 「简历专家」—— JD 定制简历优化 Agent 的 Web 应用。前端为**零依赖静态页面**（传统 script + 全局命名空间 `window.RE`，无构建步骤），后端是单文件 Node 服务（`server.js`），通过 OpenAI 兼容 SDK 代理 DeepSeek。唯一 npm 依赖是 `openai`。
 
+### 与 resume-expert Skill 的关系（Skill 化）
+
+可复用的规则与评测资产**下沉到 Skill**（`~/.workbuddy/skills/resume-expert/`），本项目只保留 Web 端调用入口与文档。同一份资产两侧存在，但有明确真源：
+
+| 资产 | 真源 | 项目侧角色 |
+|---|---|---|
+| R01–R11 规则 / golden / badcase | Skill `scripts/rules.json` | `eval/resume-rules-cases.json` 为同步副本 |
+| 判定与评测脚本（check_rules / check_project_cut / verify_provenance / eval_snapshot） | Skill `scripts/` | `scripts/eval-snapshot.js` 薄包装转发 |
+| 分析提示词 | 本项目 `prompts/analyze.system.md` | 真源，改这里 |
+
+改动顺序固定：**Skill `rules.json` → 跑 Skill `eval_snapshot.js` 全绿 → 同步项目侧副本 + `prompts/analyze.system.md`**。直接改项目侧副本会被下次同步覆盖。
+
+分支命名统一用连字符（`feature-fix` / `hot-fix`），不用下划线。
+
 ## 常用命令
 
 ```bash
