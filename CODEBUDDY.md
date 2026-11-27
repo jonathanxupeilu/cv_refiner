@@ -12,12 +12,15 @@ This file provides guidance to CodeBuddy Code when working with code in this rep
 npm start          # 启动服务，默认 http://localhost:5173（改 .env 的 PORT）
 npm run verify     # 程序化验证：GET /api/health + /api/verify（需先启动服务）
 npm run pack       # 生成干净部署包 deploy-package/（排除 .env/logs/node_modules/_*.js）
+npm run eval       # 规则评测回归：跑 L1-L4 + 存快照 + 与上次对比退化（详见 docs/README-eval.md）
 
 # 单文件运行（无任何测试框架，验证走 /api/verify 与手动验收）
 FORCE_MOCK=1 node server.js   # 强制本地 mock 模式，离线开发用
 ```
 
 部署目标是 ModelScope 创空间（Docker，端口强制 7860）。部署全流程、踩坑记录见 `DEPLOY.md`；本地 Docker 用 `docker-compose.yml`（宿主 5173 → 容器 7860）。
+
+评测相关文档：`docs/README-eval.md`（怎么跑 / 怎么看 / 出错怎么办）· `docs/eval-design.md`（分层设计与现状）。
 
 ## 架构
 

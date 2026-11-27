@@ -6,7 +6,8 @@
   "scripts": {
     "start": "node server.js",
     "verify": "node scripts/verify.js",
-    "pack": "node scripts/pack-deploy.js"
+    "pack": "node scripts/pack-deploy.js",
+    "eval": "node scripts/eval-snapshot.js"
   },
   "dependencies": {
     "openai": "^7.56.0"

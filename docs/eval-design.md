@@ -1,0 +1,213 @@
+# Eval 设计现状
+
+> 盘点时间：2026-11-27 · 规则真源 `resume-rules/v5` · 样本 28 条（14 golden + 14 badcase）
+>
+> 只想跑起来？看 [`README-eval.md`](./README-eval.md)（操作手册）。本文讲设计与取舍。
+
+## 1. 结论先行
+
+评测分 **5 层**，共 5 个执行入口、28 条样本。确定性层全部 100% 通过；语义层靠 LLM Judge；端到端交付有 5 道门禁。
+
+盘点时发现并已修复 2 处一致性缺陷：prompt 缺 R11 注入、`_r01-r09.generated.md` 是旧产物。剩余待办见第 7 节（当前 2 项：跨行域回归、R07 样本扩充）。
+
+---
+
+## 2. 分层设计
+
+| 层 | 名称 | 判定方式 | 覆盖规则 | 当前结果 |
+|---|---|---|---|---|
+| L1 | 静态规则 | 确定性正则 / 结构解析 | R01-R06 / R08 / R09 | **17/17** |
+| L2 | 结构契约 | 确定性字段校验 | R10 + 构建器 3 门禁 | **5/5** |
+| L3 | 语义判定 | LLM as Judge（对比 bigram 基线） | R07 | **8/8**（基线 0.75） |
+| L4 | 数值溯源 | 三态匹配（连单位） | R11 | **4/4** |
+| L5 | 端到端 | 5 道门禁串联 | 全规则 + 文件形态 | 1 次全绿 |
+
+设计原则：**能用确定性判定的绝不上 LLM**。11 条规则里只有 R07 走语义，因为它依赖「岗位要求 ↔ 经历证据」的语义关联，正则表达不了。
+
+---
+
+## 3. 资产清单
+
+| 路径（相对 Skill 根） | 类型 | 说明 |
+|---|---|---|
+| `scripts/rules.json` | 真源 | 11 条规则 + 28 条样本 + `config`（44 所顶尖校、公司业务名提示正则） |
+| `eval/fixtures/*.txt` | 数据 | 3 份真实简历文本，17 条样本共用 |
+| `eval/r07-judge-cases.json` | 数据 | R07 专用 8 条（4 正 4 负），含 `judgeContract` |
+| `scripts/check_rules.js` | 执行器 | L1，输出 JSON 数组 |
+| `scripts/eval_rules.js` | 执行器 | L1 评测调度，跑样本并比对期望 |
+| `scripts/check_project_cut.js` | 执行器 | L2（R10）六项判定 |
+| `scripts/r07-judge.js` | 执行器 | L3 bigram 基线（离线、无 API） |
+| `scripts/r07-llm-judge.js` | 执行器 | L3 真实 Judge（DeepSeek） |
+| `scripts/verify_provenance.js` | 执行器 | L4 数值溯源 |
+| `assets/resume-template/build_resume.js` | 执行器 | L2 构建器 3 门禁 |
+| `F:/projects/cv_refiner/eval/resume-rules-cases.json` | 副本 | 与真源逐字节一致，供项目侧引用 |
+
+**依赖方向**：项目侧只读副本，不参与判定；所有执行入口在 Skill 侧。改规则只改 `rules.json`，然后同步副本。
+
+---
+
+## 4. 覆盖矩阵
+
+| 规则 | 层 | 判定方式 | 样本 G/B | 入口 | 结果 |
+|---|---|---|---|---|---|
+| R01 篇幅 | L1 | 字数 >2000 或 bullet >20 | 1/1 | `eval_rules.js` | ✅ |
+| R02 教育后置 | L1 | 顶尖校名单 + 毕业年限 + 相对位置 >25% | 2/1 | `eval_rules.js` | ✅ |
+| R03 工具降级 | L1 | 「精通/熟练/掌握 + 工具名」正则 | 1/1 | `eval_rules.js` | ✅ |
+| R04 公司业务说明 | L1 | 公司标题行 + 括号业务说明模式 | 1/1 | `eval_rules.js` | ✅ |
+| R05 数据精确性 | L1 | 裸整数百分比正则（排除边界词） | 1/1 | `eval_rules.js` | ✅ |
+| R06 单一岗位 | L1 | 剥离括号后多岗位词计数 | 1/1 | `eval_rules.js` | ✅ |
+| R07 岗位经历相关 | L3 | LLM Judge，JSON 契约 `{relevant,evidence,gap}` | 1/1 | `r07-llm-judge.js` + 独立 8 条 | ✅ |
+| R08 经历逆序 | L1 | 按板块分段比较起始年份 | 1/1 | `eval_rules.js` | ✅ |
+| R09 品牌关键词 | L1 | 空泛形容词黑名单 | 1/1 | `eval_rules.js` | ✅ |
+| R10 项目取舍 | L2 | 六项：覆盖性/一致性/完整性/具体性/JD 锚定/篇幅证据 | 2/3 | `check_project_cut.js` | ✅ |
+| R11 事实现取 | L4 | 数值 token 连单位回原文匹配，三态 | 2/2 | `verify_provenance.js` | ✅ |
+
+**R02 的 2 条 golden**：普通校后置 + 顶尖校前置（例外路径必须单独测，否则「一刀切后置」也能全绿）。
+
+---
+
+## 5. 各入口详解
+
+### L1 `eval_rules.js` — 静态规则评测
+
+```bash
+node scripts/eval_rules.js [--verbose] [--only=R01,R02] [--rules=<备用规则文件>]
+```
+
+- 每条样本落盘为临时简历文本 → 真实调用 `check_rules.js` → 比对期望（golden 应 pass，badcase 应 fail）
+- 退出码：全对 0，任一条错判或无法判定 1
+- **自检机制**：`--rules=` 指向故意错配的副本，验证评测器能抓出错判（实测 1/2、退出码 1），避免「永远打勾」
+
+### L2 `check_project_cut.js` — 项目取舍
+
+```bash
+node scripts/check_project_cut.js --data=<data.json> --jd=<jd.txt> [--json]
+node scripts/check_project_cut.js --eval
+```
+
+- 输入是 `data.json` 的 `sourceProjects` + `projectDecisions`
+- 六项判定：覆盖性（缺记录=静默丢弃）/ 一致性（cut 不得在交付）/ 完整性（jdRequirement+gap）/ 具体性（gap ≥20 字且非空泛）/ JD 锚定（能回原文或标条款号）/ 篇幅证据
+- **必须带 `--jd`**：有 cut/merge 却没传 JD 一律判违规，防止编造条款蒙混
+
+### L3 R07 — 双轨 Judge
+
+```bash
+node scripts/r07-judge.js --eval                              # bigram 基线，无 API
+node scripts/r07-llm-judge.js --eval --project=<项目根>        # 真实 LLM
+```
+
+| Judge | Acc | Precision | Recall | F1 |
+|---|---|---|---|---|
+| bigram 基线 | 0.75 | 1.00 | 0.50 | 0.667 |
+| DeepSeek `deepseek-flash` | **1.00** | 1.00 | 1.00 | 1.00 |
+
+基线召回只有 0.5——纯词面重合抓不到换措辞的相关经历，这正是需要 LLM 的证据。Judge 输出 JSON 契约 `{relevant, evidence, gap}`，`temperature=0`，`max_tokens≥4000`（reasoning 模型给 300 会返回空串）。
+
+### L4 `verify_provenance.js` — 数值溯源
+
+```bash
+node scripts/verify_provenance.js <本次原始简历文本> <data.json>
+node scripts/verify_provenance.js --eval
+```
+
+三态：`attributed` 精确命中 / `derived` 原文有相近值需确认（多为 R05 取整改写）/ `orphan` 无出处（退出码 1）。
+
+关键约束：**连单位一起匹配**。只比数值时，上一版的「准点率 12%」会被原文「12 年经验」误判为有出处。
+
+---
+
+## 6. 端到端门禁链（L5）
+
+交付前依次跑，任一失败即阻断：
+
+| # | 门禁 | 命令 | 通过条件 |
+|---|---|---|---|
+| 1 | 构建（3 道内建） | `build_resume.js <data.json>` | 裸整数 0 + PDF 1 页 + 要素齐全 |
+| 2 | 数值溯源 | `verify_provenance.js <原始简历> <data.json>` | `orphan = 0` |
+| 3 | 项目取舍 | `check_project_cut.js --data --jd` | 六项全过 |
+| 4 | 规则文本校验 | `check_rules.js <成品文本>` | 8 条 pass、0 条 fail |
+| 5 | 人工视觉 | PNG 渲染过一眼 | 无重叠 / 裁切 / 邮箱折行 |
+
+门禁 1 的 3 道内建校验（裸整数、页数、要素）不并入 R02/R04 等版式规则——构建器只保证「不产出坏文件」，不为全部规则背书。
+
+---
+
+## 6.5 快照与退化检测（统一入口）
+
+`scripts/eval_snapshot.js` 把 L1-L4 串成一次执行，结果存成 JSON 快照，**默认与上一份快照对比**，回答「这次改动有没有让别的样本退化」。
+
+```bash
+node scripts/eval_snapshot.js                    # 跑 + 存 + 对比（默认）
+node scripts/eval_snapshot.js --no-save          # 只跑不存（CI 干跑）
+node scripts/eval_snapshot.js --baseline=<file>  # 指定基准
+node scripts/eval_snapshot.js --with-judge       # 追加真实 LLM Judge（需 API）
+```
+
+**快照内容**（`eval/snapshots/<时间戳>.json`）：
+
+```json
+{
+  "createdAt": "2026-11-27T02:26:23.000Z",
+  "rules": { "version": "resume-rules/v5", "rules": 11, "golden": 14, "badcases": 14, "sha256": "cb1122665d52" },
+  "layers": [{ "layer": "L1", "total": 17, "correct": 17, "accuracy": 1, "failures": [] }],
+  "summary": { "total": 34, "correct": 32, "accuracy": 0.9412, "failing": ["L3"] }
+}
+```
+
+带 `rules.sha256` 是为了识别「规则本身变了」——此时指标不可直接横比，只能看失败集合的增删。
+
+**退化判定口径**：只有「上次通过、这次失败」才算退化。基线固有的失败（如 R07 bigram 漏判 2 条正例）不算——否则每次都会误报。输出分三类：
+
+| 类别 | 含义 | 退出码影响 |
+|---|---|---|
+| 新增失败 `newFailures` | 退化 | 1 |
+| 已修复 `fixedFailures` | 变好 | 0 |
+| 仍未通过 `stillFailing` | 基线固有 | 0 |
+
+某层脚本崩溃（stdout 非 JSON / 非零退出且无输出）记为 `errored`，同样退出码 1，不会静默当成 0 分。
+
+**已实测的四种场景**：正常（32/34，无退化，exit 0）· 注入超长内容触发 R01 失败（L1 标「退化」、正确 -1、exit 1）· 还原后（exit 0）· 真实 Judge 缺 `.env`（L3-judge 标「执行报错」、exit 1）。
+
+**项目侧入口**：`npm run eval` → `scripts/eval-snapshot.js` 薄包装，用 `os.homedir()` 定位 Skill 目录（可用 `RESUME_EXPERT_SKILL` 覆盖），不必记绝对路径。
+
+---
+
+## 7. 缺口与风险
+
+| # | 问题 | 影响 | 状态 |
+|---|---|---|---|
+| 1 | prompt 只注入 R01-R10，缺 R11 | 模型不会主动做「数字出处」自检，全靠交付后脚本拦截；发现时已返工 | ✅ 已修（补第 11 条 + 标题/自检清单同步） |
+| 2 | `prompts/_r01-r09.generated.md` 是旧产物（9 条、文件名过时） | 误当最新片段粘贴，会丢 R10/R11 | ✅ 已修（改名 `_r01-r11.generated.md`，`sync_prompt_rules.js` 输出名改为按真源动态生成） |
+| 3 | 只验证过 1 个行域（AI 产品 / 金融交易） | 换纯技术岗、非金融岗时，板块切分与单位匹配是否失效未知 | ⏳ 待做（需第二份异行 JD） |
+| 4 | 评测结果无快照 | 无法回答「这次改动让哪条退化了」，只能靠当时控制台输出 | ✅ 已修（`eval_snapshot.js` 存 `eval/snapshots/`，自动 diff 出退化） |
+| 5 | R07 样本仅 8 条 | 换行域后区分度可能不足，扩样本需人工标注 | ⏳ 待做 |
+| 6 | 项目侧无执行入口 | 开发者要跑评测得知道 Skill 目录，路径写在文档外 | ✅ 已修（`npm run eval` 转发到 Skill 脚本，路径由 `os.homedir()` 推导） |
+
+---
+
+## 8. 一次完整验收的命令清单
+
+```bash
+# Skill 目录（Windows: %USERPROFILE%\.workbuddy\skills\resume-expert）
+cd ~/.workbuddy/skills/resume-expert
+
+# 一条命令跑完 L1-L4 + 存快照 + 与上次对比（推荐）
+node scripts/eval_snapshot.js
+
+# 分项执行（排查单层时用）
+node scripts/eval_rules.js            # 期望 17/17，exit 0
+node scripts/check_project_cut.js --eval   # 期望 5/5，exit 0
+node scripts/verify_provenance.js --eval   # 期望 4/4
+node scripts/r07-judge.js --eval      # 基线 Acc 0.75
+node scripts/r07-llm-judge.js --eval --project=F:/projects/cv_refiner   # 期望 8/8
+
+# 项目侧等价入口（任意目录）
+cd F:/projects/cv_refiner && npm run eval
+
+# 真实交付数据回归
+node scripts/check_project_cut.js \
+  --data="F:/projects/cv_refiner/.workbuddy/resume-build/data_jd_finance.json" \
+  --jd="F:/projects/cv_refiner/cv&jd/jd.txt"
+```
+
+当前基线（2026-11-27）：L1 17/17 · L2 5/5 · L3 8/8 · L4 4/4 · 样例构建 1 页 18/18 · 真实数据 1 页 22/22。
