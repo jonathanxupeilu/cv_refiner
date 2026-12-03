@@ -54,7 +54,7 @@ FORCE_MOCK=1 node server.js   # 强制本地 mock 模式，离线开发用
 - `store.js` — 极简状态容器：全局单 state，`update(mutator, shouldRender)`；输入场景传 `shouldRender=false` 避免失焦。
 - `ui.js` — 无框架 UI 原子组件（纯函数 → HTML 字符串），`esc()` 转义。`renderDialog` 支持 `editable`：`editable:true` 时渲染可编辑 `<textarea>`（输入只写 state、不重渲染以免失焦，复制取最新文本），底部「保存」按钮把编辑文本写入 `S.state.resumeOverrides[style]`（按风格隔离），后续复制 / PDF 导出优先使用；第 6 步提供「恢复结构化版本」清除覆盖。验证连接等只读 dialog 仍用 `<pre>`、且不显示保存按钮。
 - `steps.js` — 8 个流程步骤的视图层；`app.js` — 布局渲染/导航/事件委托/分析编排。
-- **PDF 导出**：零依赖方案——`#print-root` 打印专用容器 + `@media print`（styles.css）+ `window.print()`，浏览器「另存为 PDF」即交付文件；不引入 jsPDF/CDN。
+- **PDF 导出**：零依赖方案——`#print-root` 打印专用容器 + `@media print`（styles.css）+ `window.print()`，浏览器「另存为 PDF」即交付文件；不引入 jsPDF/CDN。**打印版式为黄黑双栏 A4 单页**（`RE.steps.renderResumePrintable`，js/steps.js），版式参数移植自 resume-expert Skill `assets/resume-template`（delivery-spec v1）：左栏 51mm = 求职意向→核心优势（=`resumeBase.skills`）→联系方式（contact 按「·」拆段、邮箱/手机打标签、附 `RE.portfolio` 链接）→教育背景；右栏 = 黄色姓名横幅（tagline=`capabilityByStyle` 前 5 项）→职业摘要→工作经历（公司名尾括号自动拆为灰色业务说明）→项目经历。取数仍必须经 `buildEffectiveResume`；第 6 步页面渲染与复制文本保持单栏原样。用户保存的编辑版（`resumeOverrides`）仍按纯文本打印、不套此版式。CSS 挂在 `.rr-page` 作用域下避免与 `.resume` 冲突；改任何间距/字号后必须重验「打印为 1 页」（Skill 侧单页纪律同样适用）。验证方法：Node 离线渲染 markup → Edge headless `--print-to-pdf` → 数 `/Type /Page`。
 - **JD 截图上传**：canvas 压缩（长边 1600px / JPEG 0.82，data: URL 不污染画布，file:// 可用）→ `/api/jd-ocr`；模型不支持图片时按 `VISION_UNSUPPORTED` 明确提示粘贴文本。
 
 ### 提示词（prompts/，数据文件而非代码常量）

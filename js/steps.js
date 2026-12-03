@@ -17,7 +17,7 @@
     { id: 5, title: '经历追问',       desc: '填写回答生成 bullet',    kicker: 'STEP 05 / 08', head: '经历追问', headDesc: '针对证据缺口生成追问。填写回答后，Agent 会把你的原始表述转成可直接用于简历的 bullet。' },
     { id: 6, title: '简历优化',       desc: '对照重构 + 最终简历',    kicker: 'STEP 06 / 08', head: '简历优化', headDesc: '逐条展示「修改前 → 修改后 → 修改理由 → 风险提示」，切换表达风格，并输出完整优化版简历。' },
     { id: 7, title: '面试准备',       desc: '追问 / 证据 / 自我介绍', kicker: 'STEP 07 / 08', head: '面试准备', headDesc: '预判面试官追问、待准备证据、可能夸大的表达、建议补充的数据，并给出自我介绍逐字稿。' },
-    { id: 8, title: '导出结果',       desc: '复制 / 导出 PDF',        kicker: 'STEP 08 / 08', head: '导出结果', headDesc: '汇总本次分析结果：最终简历可导出 PDF（浏览器打印 → 另存为 PDF），其余内容可复制到剪贴板。' }
+    { id: 8, title: '导出结果',       desc: '复制 / 导出 PDF',        kicker: 'STEP 08 / 08', head: '导出结果', headDesc: '汇总本次分析结果：最终简历可导出黄黑双栏 A4 单页 PDF（浏览器打印 → 另存为 PDF），其余内容可复制到剪贴板。' }
   ];
 
   /* 统一的取数入口：未分析时锁定 2-8 */
@@ -446,7 +446,7 @@
         '<button class="btn sm" data-action="copy" data-kind="resume">复制最终简历</button>' +
         '<button class="btn sm" data-action="export-pdf">导出 PDF / 打印</button>' +
         savedHtml +
-        '<span class="txt-3" style="font-size:11.5px">完整 8 个板块 · 随上方风格切换 · PDF 用打印对话框「另存为 PDF」</span>' +
+        '<span class="txt-3" style="font-size:11.5px">完整 8 个板块 · 随上方风格切换 · PDF 为黄黑双栏单页（打印对话框「另存为 PDF」）</span>' +
       '</div>' + renderResume(s.analysis, style, s.bullets));
 
     return seg + styleNote + compare + final;
@@ -482,6 +482,9 @@
       '<div class="resume-head">' +
         '<div class="resume-name">' + esc(b.personal.name) + '</div>' +
         '<div class="resume-contact">' + esc(b.personal.contact) + '</div>' +
+        (RE.portfolio && RE.portfolio.url
+          ? '<div class="resume-portfolio">' + esc(RE.portfolio.label) + '：<a href="' + esc(RE.portfolio.url) + '">' + esc(RE.portfolio.url) + '</a></div>'
+          : '') +
       '</div>' +
       '<div class="resume-body">' +
         sec('求职意向', '<div class="rs-line"><b>' + esc(b.intention.line) + '</b></div><div class="rs-line rs-meta">' + esc(b.intention.sub) + '</div>') +
@@ -496,6 +499,90 @@
       '</div></div>';
   }
   RE.steps.renderResume = renderResume;
+
+  /* ========================================================
+     黄黑双栏打印版（导出 PDF 专用）
+     版式移植自 resume-expert Skill assets/resume-template（delivery-spec v1 定稿参数，
+     改动任何间距/字号前重读该文件的「单页纪律」：右栏可用余量不足 3mm）。
+     取数与页面渲染共用 buildEffectiveResume，禁止另起数据路径。
+     ======================================================== */
+  RE.steps.renderResumePrintable = function (a, style, bullets) {
+    var eff = RE.ai.buildEffectiveResume(a, bullets);
+    var b = eff.resumeBase;
+    if (!b) return renderResume(a, style, bullets);
+    var summary = U.pick(style, b.summaryByStyle);
+    var caps = (b.capabilityByStyle && (b.capabilityByStyle[style] || b.capabilityByStyle.balanced)) || [];
+
+    /* 公司名尾挂的（业务说明）拆出来做灰色 hint，对齐 Skill 模板的 R04 版式 */
+    function splitHint(name) {
+      var m = String(name || '').match(/^(.*?)（([^（）]+)）$/);
+      return m ? { co: m[1], hint: m[2] } : { co: String(name || ''), hint: '' };
+    }
+    /* contact 是一行「男 · 1994 · 上海 · 138****6621 · xx@yy.com · …」：
+       按中点切段，邮箱/手机号加语义标签，其余原样成行 */
+    function contactRows(str) {
+      return String(str || '').split(/\s*·\s*/).filter(Boolean).map(function (seg) {
+        if (/@/.test(seg)) return { k: '邮箱', v: seg };
+        if (/^[\d+\-*()  ]{7,}$/.test(seg)) return { k: '手机', v: seg };
+        return { k: '', v: seg };
+      });
+    }
+    var row = function (k, v) {
+      return '<div class="contact-row">' + (k ? '<span class="ck">' + esc(k) + '</span>' : '') + '<span class="cv">' + esc(v) + '</span></div>';
+    };
+
+    var side = '<div class="side">' +
+      '<div class="sblock"><h3>求职意向</h3>' +
+        '<div class="intent-role">' + esc(b.intention.line) + '</div>' +
+        (b.intention.sub ? '<div class="intent-sub">' + esc(b.intention.sub) + '</div>' : '') +
+      '</div>' +
+      '<div class="sblock"><h3>核心优势</h3>' +
+        (b.skills || []).map(function (x) {
+          return '<div class="strength"><span class="k">' + esc(x.k) + '</span><span class="v">' + esc(x.v) + '</span></div>';
+        }).join('') +
+      '</div>' +
+      '<div class="sblock"><h3>联系方式</h3>' +
+        contactRows(b.personal.contact).map(function (r) { return row(r.k, r.v); }).join('') +
+        (RE.portfolio && RE.portfolio.url
+          ? '<div class="contact-row block"><span class="ck">' + esc(RE.portfolio.label) + '</span><span class="cv link">' + esc(RE.portfolio.url) + '</span></div>'
+          : '') +
+      '</div>' +
+      '<div class="sblock"><h3>教育背景</h3>' +
+        (b.education || []).map(function (e) {
+          return '<div class="edu-item"><div class="es">' + esc(e.school) + '</div><div class="em">' + esc([e.major, e.degree, e.period].filter(Boolean).join(' · ')) + '</div></div>';
+        }).join('') +
+      '</div>' +
+    '</div>';
+
+    var main = '<div class="main">' +
+      '<div class="banner">' +
+        '<div class="n">' + esc(b.personal.name) + '</div>' +
+        '<div class="r">' + esc((a.meta && a.meta.position) || b.intention.line) + '</div>' +
+        (caps.length ? '<div class="t">' + esc(caps.slice(0, 5).join(' · ')) + '</div>' : '') +
+      '</div>' +
+      '<div class="sec"><h2>职业摘要</h2><div class="summary">' + esc(summary) + '</div></div>' +
+      '<div class="sec"><h2>工作经历</h2>' +
+        (b.experience || []).map(function (e) {
+          var sp = splitHint(e.company);
+          return '<div class="item">' +
+            '<div class="row"><div><span class="co">' + esc(sp.co) + '</span>' + (sp.hint ? '<span class="hint">（' + esc(sp.hint) + '）</span>' : '') + '</div><div class="period">' + esc(e.period) + '</div></div>' +
+            (e.role ? '<div class="sub">' + esc(e.role) + '</div>' : '') +
+            '<ul>' + e.bullets.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul>' +
+          '</div>';
+        }).join('') +
+      '</div>' +
+      '<div class="sec"><h2>项目经历</h2>' +
+        (b.projects || []).map(function (p) {
+          return '<div class="item">' +
+            '<div class="row"><div class="co">' + esc(p.name) + '</div><div class="period">' + esc(p.period) + '</div></div>' +
+            '<ul>' + p.bullets.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul>' +
+          '</div>';
+        }).join('') +
+      '</div>' +
+    '</div>';
+
+    return '<div class="rr-page">' + side + main + '</div>';
+  };
 
   /* 用户保存的编辑版简历 → 可打印 HTML：按行渲染，原样保留手动编辑内容 */
   RE.steps.renderResumeTextToHtml = function (text) {
@@ -582,7 +669,7 @@
     ];
     var picker = '<div class="card" style="margin-bottom:16px">' +
       '<div class="card-title">选择导出内容</div>' +
-      '<div class="card-hint" style="margin-bottom:12px">最终简历支持导出 PDF（打印对话框 → 另存为 PDF）；其余内容复制到剪贴板。</div>' +
+      '<div class="card-hint" style="margin-bottom:12px">最终简历导出为黄黑双栏 A4 单页 PDF（打印对话框 → 另存为 PDF，保存后核对页数）；其余内容复制到剪贴板。</div>' +
       '<div class="seg">' + kinds.map(function (x) {
         return '<button data-action="export-kind" data-kind="' + x.k + '" class="' + (s.exportKind === x.k ? 'on' : '') + '">' + esc(x.label) + '</button>';
       }).join('') + '</div>' +

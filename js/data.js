@@ -1,5 +1,6 @@
 /* ============================================================
    data.js · 单一真源
+   - RE.portfolio：交付简历头部固定链接（页面 / 复制 / PDF 三出口共用）
    - RE.sample：示例用户输入材料
    - RE.styles：简历优化风格
    - RE.mock：本地 mock AI 的完整分析结果（Golden Sample）
@@ -7,6 +8,12 @@
    ============================================================ */
 (function (RE) {
   'use strict';
+
+  /* ---------------- 作品集链接（交付头部数据，换链接只改这里） ---------------- */
+  RE.portfolio = {
+    label: '个人产品集',
+    url: 'https://product-portfolio-64161.app.workbuddy.host/?sharecode=KXYOD734DM'
+  };
 
   /* ---------------- 示例输入材料 ---------------- */
   RE.sample = {

@@ -387,6 +387,8 @@ td .cell-sub { display: block; color: var(--ink-3); font-size: 11.5px; margin-to
 .resume-head { padding: 22px 26px; border-bottom: 1px solid var(--rule); }
 .resume-name { font-family: var(--serif); font-size: 24px; font-weight: 700; letter-spacing: -.4px; }
 .resume-contact { font-size: 12px; color: var(--ink-3); margin-top: 5px; }
+.resume-portfolio { font-size: 12px; color: var(--ink-2); margin-top: 4px; }
+.resume-portfolio a { color: inherit; text-decoration: underline; text-underline-offset: 2px; word-break: break-all; }
 .resume-body { padding: 8px 26px 26px; }
 .rs { padding: 16px 0; border-bottom: 1px solid var(--rule); }
 .rs:last-child { border-bottom: none; }
@@ -452,6 +454,51 @@ td .cell-sub { display: block; color: var(--ink-3); font-size: 11.5px; margin-to
 /* 屏幕上隐藏；window.print() 时只渲染简历容器，浏览器「另存为 PDF」即交付文件 */
 .print-root { display: none; }
 
+/* ---------------- 黄黑双栏打印模板 ----------------
+   移植自 resume-expert Skill assets/resume-template（delivery-spec v1 定稿，参数勿随意改动）。
+   单页纪律：右栏可用余量不足 3mm，任何间距/字号调整后必须重新核对 PDF 页数。 */
+.rr-page { width: 210mm; min-height: 297mm; display: flex; background: #fff; color: #111;
+  font-family: "Microsoft YaHei", "PingFang SC", "Source Han Sans SC", sans-serif;
+  font-size: 8.6pt; line-height: 1.45;
+  -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.rr-page .side { width: 51mm; flex: 0 0 51mm; padding: 10mm 5mm 8mm 7mm; background: #1a1a1a; color: #e9e9e9; }
+.rr-page .sblock { margin-bottom: 6mm; }
+.rr-page .sblock h3 { display: inline-block; background: #FFD400; color: #111; font-size: 9.2pt; font-weight: 700;
+  letter-spacing: 1px; padding: 1.6mm 3mm 1.4mm; margin: 0 0 2.6mm; border: none; }
+.rr-page .intent-role { font-size: 11pt; font-weight: 700; color: #FFD400; line-height: 1.3; }
+.rr-page .intent-sub { font-size: 8.2pt; color: #c9c9c9; margin-top: 1mm; }
+.rr-page .strength { margin-bottom: 2.4mm; }
+.rr-page .strength .k { font-weight: 700; color: #FFD400; font-size: 8.4pt; display: block; }
+.rr-page .strength .v { font-size: 8pt; line-height: 1.5; color: #cfcfcf; }
+.rr-page .contact-row { display: flex; gap: 1.4mm; font-size: 8pt; color: #d8d8d8; margin-bottom: 1mm; }
+.rr-page .contact-row .ck { color: #9a9a9a; flex: 0 0 8mm; }
+.rr-page .contact-row .cv { font-size: 7.1pt; letter-spacing: 0; }
+.rr-page .contact-row .cv.link { word-break: break-all; }
+/* 长 URL 在 8mm 标签列内会碎成 3 行：整行 block，让链接吃满栏宽 */
+.rr-page .contact-row.block { display: block; }
+.rr-page .contact-row.block .ck { display: block; margin-bottom: 0.5mm; }
+.rr-page .edu-item { margin-bottom: 2.2mm; }
+.rr-page .edu-item .es { font-size: 8.4pt; font-weight: 700; color: #FFD400; line-height: 1.35; }
+.rr-page .edu-item .em { font-size: 7.9pt; color: #cfcfcf; line-height: 1.45; }
+.rr-page .main { flex: 1; padding: 9.5mm 8mm 6mm 7mm; }
+.rr-page .banner { background: #FFD400; padding: 3.2mm 4.5mm 3mm; margin-bottom: 3.2mm; }
+.rr-page .banner .n { font-size: 21pt; font-weight: 800; letter-spacing: 3px; line-height: 1.05; color: #111; }
+.rr-page .banner .r { font-size: 10pt; font-weight: 700; color: #111; margin-top: 1mm; }
+.rr-page .banner .t { font-size: 8.4pt; color: #3a3200; margin-top: 0.8mm; }
+.rr-page .sec { margin-bottom: 2.6mm; }
+.rr-page .sec h2 { font-size: 10.2pt; font-weight: 800; letter-spacing: 1.5px; color: #111;
+  padding-bottom: 0.9mm; margin: 0 0 2.1mm; border-bottom: 2.4pt solid #FFD400; }
+.rr-page .summary { font-size: 8.35pt; line-height: 1.52; text-align: justify; color: #2b2b2b; }
+.rr-page .item { margin-bottom: 1.9mm; }
+.rr-page .row { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; }
+.rr-page .co { font-weight: 800; font-size: 9.2pt; }
+.rr-page .hint { font-weight: 400; color: #666; font-size: 7.9pt; }
+.rr-page .period { color: #666; font-size: 7.9pt; white-space: nowrap; }
+.rr-page .sub { color: #444; font-size: 8.2pt; margin-top: 0.3mm; }
+.rr-page ul { list-style: none; margin: 0; padding: 0; }
+.rr-page li { position: relative; padding-left: 8px; margin-top: 0.5mm; font-size: 8.35pt; line-height: 1.48; text-align: justify; }
+.rr-page li::before { content: ""; position: absolute; left: 0; top: 4.4px; width: 2.8px; height: 2.8px; background: #111; }
+
 @media print {
   /* margin 必须为 0：浏览器页眉（页面 title）与页脚（URL/日期）绘制在页边距区域内，
      margin 归零后无渲染空间，「简历专家 · …」「localhost:5173」随之消失；
@@ -460,6 +507,8 @@ td .cell-sub { display: block; color: var(--ink-3); font-size: 11.5px; margin-to
   body { background: #fff; }
   .layout, .overlay, .toast { display: none !important; }
   .print-root { display: block; padding: 12mm 14mm; }
+  /* 黄黑双栏版自带 210×297mm 满幅布局，容器 padding 必须归零 */
+  .print-root:has(.rr-page) { padding: 0; }
   .print-root .resume { border: none; box-shadow: none; border-radius: 0; }
   .print-root .resume-body { padding: 0 4px; }
   .print-root .rs-line, .print-root .rs-bullets li, .print-root .rs-summary { font-size: 12px; }

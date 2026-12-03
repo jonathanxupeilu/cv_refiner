@@ -365,6 +365,8 @@
     var L = [];
     L.push(b.personal.name + '　|　' + analysis.meta.position);
     L.push(b.personal.contact);
+    /* 交付固定链接：头部联系方式之下，与页面 / PDF 出口同源（RE.portfolio） */
+    if (RE.portfolio && RE.portfolio.url) L.push(RE.portfolio.label + '：' + RE.portfolio.url);
     L.push('');
     L.push('【求职意向】' + b.intention.line);
     L.push(b.intention.sub);

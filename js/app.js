@@ -187,10 +187,10 @@
     var saved = (s.resumeOverrides || {})[s.style];
     document.getElementById('print-root').innerHTML = (typeof saved === 'string' && saved.trim())
       ? RE.steps.renderResumeTextToHtml(saved)
-      : RE.steps.renderResume(s.analysis, s.style, s.bullets);
+      : RE.steps.renderResumePrintable(s.analysis, s.style, s.bullets);
     function restoreTitle() { document.title = prevTitle; }
     window.addEventListener('afterprint', restoreTitle);
-    U.toast('已唤起打印：目标打印机选「另存为 PDF」，页眉页脚不会出现');
+    U.toast('已唤起打印（黄黑双栏版式）：选「另存为 PDF」，保存后请核对为 1 页；溢出请切简洁风格');
     window.print();
     /* afterprint 兜底：个别浏览器不触发时定时恢复，重复恢复幂等 */
     setTimeout(function () {
