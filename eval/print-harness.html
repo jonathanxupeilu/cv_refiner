@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <title>print-harness</title>
+  <link rel="stylesheet" href="../styles.css" />
+</head>
+<body>
+  <!--
+    scripts/check-export.js 的浏览器端测试页（不面向用户，直接 file:// 打开即可）。
+
+    为什么要有这一页：打印版式的问题（容器没填、链接是死文本、内容溢出到第 2 页）
+    只有真的跑一遍浏览器渲染才测得出来，纯 Node 断言测不到。
+
+    ?mode=   idle     未完成分析（期望输出说明文案，不是白纸）
+             printable 已分析、未编辑（走 renderResumePrintable）
+             edited    已分析、第 6 步改过（走 renderResumeTextToHtml）
+             long      已分析、内容溢出（验证 fitToOnePage 缩放）
+    ?n=      long 模式追加的 bullet 条数
+  -->
+  <div id="app"><div class="boot">载入中…</div></div>
+  <div id="dialog-root"></div>
+  <div id="toast-root"></div>
+  <div id="print-root" class="print-root"></div>
+
+  <script src="../js/data.js"></script>
+  <script src="../js/ai.js"></script>
+  <script src="../js/store.js"></script>
+  <script src="../js/ui.js"></script>
+  <script src="../js/steps.js"></script>
+  <script src="../js/app.js"></script>
+  <script>
+    (function () {
+      var q = location.search;
+      var mode = (q.match(/mode=(\w+)/) || [])[1] || 'printable';
+      var n = Number((q.match(/n=(\d+)/) || [])[1] || 0);
+
+      /* 造溢出用的语料：必须句句不同。近似重复的 bullet 会被 dedupeByRepeat 合并，
+         12 条同样的话最后只剩 1 条，测不出溢出。 */
+      var POOL = [
+        '主导知识库检索链路的产品设计，梳理召回与重排的评估口径，推动离线指标与线上效果对齐。',
+        '搭建客服工单自动分类方案，把人工分派规则改成模型打标，平均响应时长明显缩短。',
+        '设计经营分析看板，统一各业务线的指标定义，解决同一指标多处口径不一致的问题。',
+        '推动数据权限体系落地，按角色收敛可见范围，降低敏感数据外泄风险。',
+        '牵头与算法团队共建评测集，把线上 badcase 回流成回归用例，减少重复问题。',
+        '负责供应商管理系统重构，梳理采购到付款全链路，压缩审批节点数量。',
+        '设计企业内部的 AI 助手入口，统一模型调用与计费口径，避免各部门重复采购。',
+        '组织季度产品复盘，把用户反馈按场景聚类，输出下一阶段的需求优先级排序。'
+      ];
+
+      /* 只在最后统一写结果，避免中途报错导致页面看起来「什么都没有」 */
+      function publish(extra) {
+        var el = document.getElementById('print-root');
+        var page = el.querySelector('.rr-page');
+        var html = el.innerHTML;
+        var urls = Array.prototype.map.call(
+          el.querySelectorAll('a[href^="http"]'),
+          function (a) { return a.getAttribute('href'); }
+        );
+        var info = {
+          mode: mode,
+          len: html.length,
+          pages: el.querySelectorAll('.rr-page').length,
+          links: urls.length,
+          uniqueLinks: urls.filter(function (v, i) { return urls.indexOf(v) === i; }).length,
+          zoom: page ? (page.style.zoom || '1') : '',
+          hasWork: html.indexOf('工作经历') >= 0 ? 1 : 0,
+          hasTip: html.indexOf('尚未生成简历') >= 0 ? 1 : 0,
+          /* 去掉所有 <a> 之后再找裸 URL：命中即说明有链接被渲染成死文本 */
+          bareUrl: /https?:\/\/\S+/.test(html.replace(/<a\b[\s\S]*?<\/a>/g, '')) ? 1 : 0,
+          items: el.querySelectorAll('.rr-page li').length
+        };
+        Object.keys(info).forEach(function (k) {
+          document.body.setAttribute('data-' + k.toLowerCase(), String(info[k]));
+        });
+        if (extra) document.body.setAttribute('data-error', String(extra));
+      }
+
+      window.addEventListener('load', function () {
+        try {
+          var a = RE.ai.buildMockAnalysis({ position: 'AI 产品经理', industry: '互联网' });
+          RE.store.update(function (s) {
+            s.materials.reportUrl = 'https://report.example.com/acme-2026?from=resume';
+            if (mode === 'idle') { s.analyzed = false; return; }
+            s.analyzed = true;
+            s.analysis = a;
+            if (mode === 'long') {
+              for (var i = 0; i < n; i++) {
+                a.resumeBase.experience[0].bullets.push('第' + (i + 1) + '项：' + POOL[i % POOL.length]);
+              }
+            }
+            if (mode === 'edited') {
+              s.resumeOverrides[s.style] = RE.ai.buildResumeText(a, s.style, s.bullets);
+            }
+          }, false);
+
+          /* 真实链路：beforeprint 监听由 app.js 注册，这里只负责触发 */
+          window.dispatchEvent(new Event('beforeprint'));
+          publish('');
+        } catch (e) {
+          publish(e && e.message ? e.message : e);
+        }
+      });
+    })();
+  </script>
+</body>
+</html>

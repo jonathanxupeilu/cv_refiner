@@ -7,6 +7,7 @@
     "start": "node server.js",
     "verify": "node scripts/verify.js",
     "test:json": "node scripts/check-json-repair.js",
+    "test:export": "node scripts/check-export.js",
     "pack": "node scripts/pack-deploy.js",
     "eval": "node scripts/eval-snapshot.js"
   },

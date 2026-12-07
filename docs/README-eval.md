@@ -226,3 +226,38 @@ GitHub Actions 示例：
 | L5 构建器 | 示例数据 1 页 18/18；真实数据 1 页 22/22 |
 
 基线变动时请同步更新本表和 `eval-design.md`。
+
+---
+
+## 9. 另一条独立回归：交付链路（B 系列）
+
+上面 0–8 节全部是「简历内容是否合规」，跑的是 Skill 里的规则评测。这里补一条完全独立的：**PDF 打得出来、打开能用**。代码全在本仓库，不依赖 Skill。
+
+```bash
+npm run test:export            # 9 项断言（约 10–20 秒）
+npm run test:export -- --keep  # 保留临时 PDF，用来人工核对版式
+```
+
+它用 headless Edge / Chrome 真渲染一遍、真打两份 PDF，然后查三个指标：PDF 里有没有文字层（`/Font`）、有没有链接注释（`/Subtype /Link`）、是不是 1 页（`/Type /Page`）。覆盖 4 个已发生过的故障：
+
+| id | 故障 | 断言 |
+|---|---|---|
+| B01 | Ctrl+P 预览空白 | B01-a/b/c |
+| B02 | PDF 链接点不动 | B02-a/b |
+| B03 | 打印机选错导致图片型 PDF | B03 |
+| B04 | 内容溢出到第 2 页 | B04-a/b/c |
+
+**什么时候必须跑**：改了 `js/app.js` 的打印逻辑、`js/steps.js` 的 `renderResumePrintable` / `renderResumeTextToHtml`、`styles.css` 里 `.rr-page` / `.print-root` / `.resume-text` 附近的样式。只要动了这三处之一，人工看 PDF 容易漏（尤其「编辑过的简历」那条路径），跑这个更快。
+
+**失败怎么读**：每条失败信息都直接指向具体故障形态，例如
+
+```
+FAIL  B02-b  编辑态（单栏文本版）链接同样是 <a>
+      → 存在裸 URL —— 这正是 2026-12-07 那次「点不动」的复现形态
+```
+
+对照 [`../eval/export-badcases.json`](../eval/export-badcases.json) 对应 id 的 `evidence` 与 `rootCause` 两栏排查。
+
+**找不到浏览器**：默认按顺序找 Edge / Chrome 的常见安装路径，都没有就报错退出。用 `--browser=<exe>` 或环境变量 `BROWSER_BIN` 指定。
+
+**逐条背景**（每个故障的真实证据、修法、残余风险）见 `eval-design.md` 第 9 节。

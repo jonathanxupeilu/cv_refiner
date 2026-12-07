@@ -1,0 +1,104 @@
+{
+  "version": "export-badcases/v1",
+  "scope": "交付链路缺陷（打印 / 导出 / 版式），项目侧资产。R01–R11 是简历内容规则，真源在 resume-expert Skill 的 scripts/rules.json；这里记的是「内容对了但文件出不来」的那一类问题，两者不混。",
+  "origin": "2026-12-07 一天内用户连续反馈的 4 个真实故障，全部由用户的实际投递 PDF 触发，非构造样例。",
+  "usage": "fix 只说明当时怎么修的；guard 才是这条 case 存在的意义 —— 改完代码必须能跑通对应的 check（node scripts/check-export.js）。新增同类故障时追加一条，id 顺延 B05…",
+  "fields": {
+    "symptom": "用户看到的现象（用用户的话说）",
+    "evidence": "判定根因的硬证据，可复现的数字或字段",
+    "rootCause": "真正的原因；现象≠原因，这一栏要能解释 evidence",
+    "fix": "当时的修复提交与手法",
+    "guard": "现在靠什么机制防复发 + 由哪几条断言守住",
+    "status": "fixed / mitigated / open",
+    "residualRisk": "修不干净的部分，或换环境仍会踩的地方"
+  },
+  "cases": [
+    {
+      "id": "B01",
+      "stage": "打印",
+      "title": "Ctrl+P / 浏览器菜单打印，预览是一片白纸",
+      "firstSeen": "2026-12-07",
+      "symptom": "点「导出 PDF」正常，但从浏览器菜单或 Ctrl+P 打印，预览里什么也没有。",
+      "evidence": "print-root 元素存在但 innerHTML 为空；@media print 又把 .layout 整块隐藏 —— 屏幕上唯一可见的容器没内容，能打印的区域就只剩空白。",
+      "rootCause": "打印容器只在点按钮时才被填充。打印入口有两条（按钮 / 浏览器菜单），只有按钮那条走了填充逻辑。",
+      "fix": {
+        "commit": "0277566",
+        "summary": "抽出 fillPrintRoot()，按钮与 beforeprint 事件共用；afterprint 清空，避免换风格后打到旧内容；未分析时输出说明文案而不是白纸。",
+        "files": ["js/app.js", "styles.css"]
+      },
+      "guard": {
+        "mechanism": "window.beforeprint 里「容器为空就补填充」，任何来源的打印都走同一条渲染路径。",
+        "checks": ["B01-a", "B01-b", "B01-c"]
+      },
+      "status": "fixed",
+      "residualRisk": "嵌入式预览面板（应用右侧窗口）里 window.print() 可能不弹或弹空白，需在独立浏览器标签页打印。"
+    },
+    {
+      "id": "B02",
+      "stage": "导出",
+      "title": "PDF 里三个链接点不动",
+      "firstSeen": "2026-12-07",
+      "symptom": "PDF 里的「个人产品集 / AI Native简历 / 行业分析报告」三行 URL 是黑的、没有下划线，点了没反应。",
+      "evidence": "同一份简历两条导出路径打出的 PDF：未编辑态有 9 个 /Subtype /Link 注释；编辑态（第 6 步改过任意一句）为 0 个。",
+      "rootCause": "编辑态的导出走 renderResumeTextToHtml，它把每行文本转成纯文本 div，URL 退化成一串普通字符。浏览器只对 <a href> 写链接注释，纯文本自然点不动。",
+      "fix": {
+        "commit": "ac461e3",
+        "summary": "在已转义的行上识别 URL 并包成 <a href>，href 与显示文本同源；正则排除中文标点，避免句末「。」被吃进 URL。",
+        "files": ["js/steps.js", "styles.css"]
+      },
+      "guard": {
+        "mechanism": "两条导出路径都必须产出 <a href>；断言同时检查「链接数=3」和「<a> 之外没有裸 URL」。",
+        "checks": ["B02-a", "B02-b", "B03"]
+      },
+      "status": "fixed",
+      "residualRisk": "左栏可用宽 39mm，长 URL 在 PDF 文本层会按版面折行，从 PDF 里复制出来是断的。要完整链接走「复制最终简历」出口（该出口 URL 单行完整）。"
+    },
+    {
+      "id": "B03",
+      "stage": "导出",
+      "title": "PDF 内容被切、无链接、多一页空白：打印机选错",
+      "firstSeen": "2026-12-07",
+      "symptom": "导出的简历下半截被裁掉、留大片空白，字符选不中，链接全失效，明明是 1 页的版式出来 2 页。",
+      "evidence": "用户那份 PDF 的 /Producer 为「Microsoft: Print To PDF」；内容流 2.5MB 全是 m/l/c/f 路径，BT/ET/Tj 计数为 0（文字被转成轮廓）；提取文本 0 字符；/Annots 0 个。",
+      "rootCause": "打印对话框里目标打印机选了 Windows 自带的「Microsoft Print to PDF」。它走 XPS 管线，把整页拍成图形并加自己的页边距，文字层、链接、版心尺寸全部丢失。",
+      "fix": {
+        "commit": "5a4b656",
+        "summary": "导出前弹指引（明确不要选 Microsoft Print to PDF、要选「另存为 PDF」）+ 操作三步 + 保存后自查三条，可勾「下次不再提示」。",
+        "files": ["js/app.js", "js/ui.js"]
+      },
+      "guard": {
+        "mechanism": "PDF 字典层的三条硬指标：/Font 存在（有文字层）、/Subtype /Link ≥ 3（有链接）、/Type /Page = 1（没被页边距顶出去）。任一条不满足即判定为图片型 PDF。",
+        "checks": ["B03"]
+      },
+      "status": "mitigated",
+      "residualRisk": "应用拦不住用户在打印对话框里手滑。指引可被「下次不再提示」跳过，属于人不看的风险，无法用代码消除。"
+    },
+    {
+      "id": "B04",
+      "stage": "版式",
+      "title": "内容多一行就掉到第 2 页，看着像被截断",
+      "firstSeen": "2026-12-07",
+      "symptom": "第 1 页排满，第 2 页只有一行字，用户第一反应是「简历被截断了」。",
+      "evidence": "米哈游那份 PDF 为 2 页，第 2 页仅 38 字符「知识检索召回率由42.7%提升至78.5%…」；同一套代码下爱回收那份正好 1 页，差别只在内容长度。",
+      "rootCause": ".rr-page 用 min-height:297mm，高度由内容撑开；内容比一页多几毫米，整块就顶到第 2 页。不是渲染错误，也没有丢内容。",
+      "fix": {
+        "commit": "bc80ceb",
+        "summary": "fillPrintRoot 末尾调 fitToOnePage：离屏量出内容自然高度，超过 A4 就整页按比例 zoom（下限 0.85），不删内容；压到下限仍溢出则在 afterprint 提示删减 1–2 条。",
+        "files": ["js/app.js"]
+      },
+      "guard": {
+        "mechanism": "溢出必触发缩放（zoom < 1）；缩放后页数仍为 1；严重溢出时 zoom 精确停在下限 0.85，不会缩到不可读。",
+        "checks": ["B04-a", "B04-b", "B04-c"]
+      },
+      "status": "fixed",
+      "residualRisk": "内容超出一页 15% 以上时缩放下限救不回来，仍会 2 页，此时靠提示引导用户删减或换简洁风格（单栏同内容更省空间）。"
+    }
+  ],
+  "regression": {
+    "command": "node scripts/check-export.js",
+    "npm": "npm run test:export",
+    "requires": "本机装有 Edge 或 Chrome（headless 打印），可用 --browser=<exe> 或 BROWSER_BIN 指定",
+    "cost": "约 10–20 秒（拉起 5 次浏览器 + 打 2 份 PDF）",
+    "negativeProof": "2026-12-07 做过注入验证：把编辑态链接化关掉 → B02-b 失败；把缩放下限从 0.85 提到 0.99 → B04-b（2 页）与 B04-c（zoom=0.99）失败。说明断言真的能抓住这三类回归，不是摆设。"
+  }
+}

@@ -27,6 +27,7 @@ npm start          # 启动服务，默认 http://localhost:5173（改 .env 的 
 npm run verify     # 程序化验证：GET /api/health + /api/verify（需先启动服务）
 npm run pack       # 生成干净部署包 deploy-package/（排除 .env/logs/node_modules/_*.js）
 npm run eval       # 规则评测回归：跑 L1-L4 + 存快照 + 与上次对比退化（详见 docs/README-eval.md）
+npm run test:export # 交付链路回归：真打 PDF，查文字层 / 链接注释 / 页数（4 条 B 系列 badcase）
 
 # 单文件运行（无任何测试框架，验证走 /api/verify 与手动验收）
 FORCE_MOCK=1 node server.js   # 强制本地 mock 模式，离线开发用
