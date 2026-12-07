@@ -183,12 +183,40 @@
     if (!el) return;
     if (!s.analyzed) {
       el.innerHTML = '<div class="print-tip">尚未生成简历。<br />请先在第 1–5 步完成 JD 录入与 AI 分析，再导出 PDF。</div>';
-      return;
+      return null;
     }
     var saved = (s.resumeOverrides || {})[s.style];
     el.innerHTML = (typeof saved === 'string' && saved.trim())
       ? RE.steps.renderResumeTextToHtml(saved)
       : RE.steps.renderResumePrintable(s.analysis, s.style, s.bullets);
+    return fitToOnePage();
+  }
+
+  /* 单页兜底：内容多一两行时，整页按比例缩一点，避免「第二页只有一行」。
+     .rr-page 用的是 min-height:297mm，内容一超就顶到第二页 —— 不裁字，只缩版。
+     print-root 平时 display:none，量高度前要离屏展开。 */
+  var A4_H_PX = 297 * 96 / 25.4;   /* 297mm 对应的 CSS 像素（96dpi） */
+  var FIT_MIN = 0.85;              /* 缩放下限：8.35pt × 0.85 ≈ 7.1pt，再小就伤可读性 */
+
+  function fitToOnePage() {
+    var root = document.getElementById('print-root');
+    var page = root && root.querySelector('.rr-page');
+    if (!page) return null;                    /* 单栏文本版不参与缩放 */
+    var prevStyle = root.getAttribute('style');
+    root.setAttribute('style', 'display:block;position:absolute;left:-20000px;top:0;width:210mm;');
+    page.style.zoom = '';
+    page.style.minHeight = '0';
+    var natural = page.scrollHeight;            /* 内容的自然高度 */
+    page.style.minHeight = '';
+    var zoom = 1, overflow = false;
+    if (natural > A4_H_PX + 1) {
+      zoom = Math.max(FIT_MIN, A4_H_PX / natural);
+      page.style.zoom = zoom.toFixed(4);
+      page.style.margin = '0 auto';
+      overflow = natural * zoom > A4_H_PX + 1;  /* 压到下限仍塞不下 */
+    }
+    if (prevStyle) root.setAttribute('style', prevStyle); else root.removeAttribute('style');
+    return { zoom: zoom, overflow: overflow };
   }
 
   /* 导出前的打印机指引。
@@ -237,7 +265,14 @@
     var prevTitle = document.title;
     var b = s.analysis.resumeBase;
     document.title = (b.personal.name || '简历') + '-' + (s.analysis.meta.position || '').replace(/[\\/:*?"<>|]/g, '');
-    fillPrintRoot();
+    /* 渲染 + 单页兜底；overflow 表示压到下限仍塞不进一页 */
+    var fit = fillPrintRoot();
+    if (fit && fit.overflow) {
+      var pct = Math.round(fit.zoom * 100);
+      window.addEventListener('afterprint', function () {
+        U.toast('内容超出一页：已压到 ' + pct + '% 仍溢出，建议删减 1–2 条后重导', false);
+      }, { once: true });
+    }
     function restoreTitle() { document.title = prevTitle; }
     window.addEventListener('afterprint', restoreTitle);
     U.toast('已唤起打印（黄黑双栏版式）：选「另存为 PDF」，保存后请核对为 1 页；溢出请切简洁风格');
