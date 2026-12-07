@@ -191,6 +191,43 @@
       : RE.steps.renderResumePrintable(s.analysis, s.style, s.bullets);
   }
 
+  /* 导出前的打印机指引。
+     最常见的失败：在打印对话框里选了「Microsoft Print to PDF」（Windows 自带的虚拟
+     打印机）。它会把文字全部转成图形轮廓 —— 导出的 PDF 没有文本层（无法选中/检索）、
+     没有任何链接注释、页边距还会把 210×297mm 的双栏版切掉一截。必须选「另存为 PDF」。 */
+  var PRINT_GUIDE_KEY = 're.printGuide.skip';
+
+  function openPrintGuide() {
+    var s = S.state;
+    if (!s.analyzed) { U.toast('请先完成分析', false); return; }
+    var skip = false;
+    try { skip = localStorage.getItem(PRINT_GUIDE_KEY) === '1'; } catch (e) {}
+    if (skip) { exportPdf(); return; }
+    S.openDialog({
+      title: '导出 PDF：目标打印机选「另存为 PDF」',
+      sub: '选错这一项，PDF 会没有链接、内容被裁切',
+      note: '<b>不要选「Microsoft Print to PDF」</b>（Windows 自带的那台虚拟打印机）。' +
+            '它会把所有文字转成图形轮廓，导出的 PDF 没有文字层、链接全部失效、双栏版还会被页边距切掉一截。<br /><br />' +
+            '要选的是 <b>「另存为 PDF」</b>（Chrome / Edge 里显示为 Save as PDF），它是浏览器内置的导出器。' +
+            '<label style="display:flex;align-items:center;gap:6px;margin-top:10px;font-weight:400;cursor:pointer">' +
+            '<input type="checkbox" data-print-guide-skip /> 下次不再提示</label>',
+      text: [
+        '操作顺序',
+        '  1. 目标打印机 / 另存为  →  「另存为 PDF」',
+        '  2. 纸张 A4，边距「无」或「默认」',
+        '  3. 勾选「背景图形」，否则黄黑配色会丢失',
+        '',
+        '保存后自查',
+        '  · 页面数必须是 1',
+        '  · 三个链接有下划线，鼠标能点开',
+        '  · 正文能用鼠标选中（选不中说明还是图片型 PDF，即打印机选错了）'
+      ].join('\n'),
+      confirm: true,
+      confirmLabel: '打开打印对话框',
+      confirmAction: 'print-now'
+    });
+  }
+
   function exportPdf() {
     var s = S.state;
     if (!s.analyzed) { U.toast('请先完成分析', false); return; }
@@ -341,7 +378,19 @@
       case 'preview':
         openCopy(el.getAttribute('data-kind') || 'resume'); break;
       case 'export-pdf':
-        exportPdf(); break;
+        openPrintGuide(); break;
+      case 'print-now':
+        /* 指引里勾了「不再提示」就记住，之后直接唤起打印 */
+        (function () {
+          var cb = document.querySelector('[data-print-guide-skip]');
+          try {
+            if (cb && cb.checked) localStorage.setItem(PRINT_GUIDE_KEY, '1');
+            else localStorage.removeItem(PRINT_GUIDE_KEY);
+          } catch (e) {}
+        })();
+        S.closeDialog();
+        exportPdf();
+        break;
       case 'remove-jd-image':
         S.update(function (st) {
           st.materials.jdImages = (st.materials.jdImages || []).filter(function (_, i) {
