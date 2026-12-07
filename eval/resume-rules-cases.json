@@ -153,7 +153,7 @@
       ],
       "check": {
         "auto": true,
-        "logic": "LLM as Judge：输入 {role, requirements[], experiences[]}，输出 {relevant,evidence,gap}；≥2 条核心要求有可归因证据判相关，软技能/兴趣不算证据。评测集 8/8 通过（eval/r07-judge-cases.json）。"
+        "logic": "LLM as Judge：输入 {role, requirements[], experiences[]}，输出 {relevant,evidence,gap}；≥2 条核心要求有可归因证据判相关，软技能/兴趣不算证据。评测集 10/10 通过（eval/r07-judge-cases.json 场景 8 条 + 本文件 R07-G1 / R07-B1 各 1 条，两条真源由 scripts/r07-cases.js 合并）。"
       }
     },
     {
@@ -263,9 +263,23 @@
       "fixture": "eval/fixtures/resume-good-1page.txt"
     },
     {
+      "id": "R07-G1",
       "ruleId": "R07",
       "sample": "目标 AI 产品经理；经历含 B 端数据产品 0→1、LLM 问答 POC、指标评测体系搭建，与 JD 的「AI 原生产品 + 评测体系」直接对应。",
-      "why": "岗位核心要求在经历中有可归因证据。"
+      "why": "岗位核心要求在经历中有可归因证据。",
+      "judge": {
+        "role": "AI 产品经理",
+        "requirements": [
+          "负责 AI 原生产品的规划与落地",
+          "搭建效果评测体系，定义评估口径",
+          "推动大模型能力在业务场景中落地"
+        ],
+        "experiences": [
+          "0→1 搭建 B 端数据产品，完成需求调研、方案设计与上线",
+          "主导 LLM 问答 POC，完成检索与重排方案，并建立人工评测集与评分口径",
+          "设计指标评测体系，统一离线指标与线上效果的评估方式"
+        ]
+      }
     },
     {
       "ruleId": "R08",
@@ -348,10 +362,24 @@
       "fixture": "eval/fixtures/resume-bad-4pages.txt"
     },
     {
+      "id": "R07-B1",
       "ruleId": "R07",
       "sample": "目标岗位：AI 算法工程师。经历全部为 ERP 系统实施与客户培训，无任何算法、模型或数据科学证据。",
       "why": "求职岗位与经历无关联，匹配度为零。",
-      "expectedDiagnosis": "指出关键证据缺失，建议改投与经历相关的岗位，或补充可迁移能力叙事与真实项目证据。"
+      "expectedDiagnosis": "指出关键证据缺失，建议改投与经历相关的岗位，或补充可迁移能力叙事与真实项目证据。",
+      "judge": {
+        "role": "AI 算法工程师",
+        "requirements": [
+          "负责推荐与搜索算法的模型训练和调优",
+          "跟进大模型微调与推理性能优化",
+          "构建特征工程与离线训练管线"
+        ],
+        "experiences": [
+          "负责 ERP 系统实施与上线，完成客户需求梳理与流程配置",
+          "为客户提供系统操作培训，处理日常使用问题",
+          "编写实施文档与项目验收报告"
+        ]
+      }
     },
     {
       "ruleId": "R08",

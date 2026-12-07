@@ -49,13 +49,13 @@ npm run eval -- --json --no-save
 
 ```
 评测快照  2026-11-27 10:27:51
-规则真源  resume-rules/v5  （11 条规则 · 14 golden · 14 badcase · sha cb1122665d52）
+规则真源  resume-rules/v5  （11 条规则 · 14 golden · 14 badcase · sha cc6f3fa1363c）
 层   名称                          样本  正确  准确率   失败
 L1   静态规则（确定性）              17    17    100.0%   0
 L2   结构契约（R10 取舍理由）        5     5     100.0%   0
-L3   语义判定基线（R07 bigram）      8     6     75.0%    2
+L3   语义判定基线（R07 bigram）      10    7     70.0%    3
 L4   数值溯源（R11）                 4     4     100.0%   0
-合计  32/34 正确，准确率 94.1%
+合计  33/36 正确，准确率 91.7%
 
 对比基准  2026-11-27T10-26-23.json（2026-11-27 10:26:23）
 L1   静态规则（确定性）          不变    样本+0    正确+0    ±0
@@ -72,7 +72,7 @@ L1   静态规则（确定性）          不变    样本+0    正确+0    ±0
 | ✓ 已修复 | 上次失败、这次通过 | 不用管，确认是有意改的即可 |
 | · 仍未通过 | 两次都失败（基线固有） | 不用管，见下方 L3 说明 |
 
-**L3 那 2 个失败是正常的**：bigram 基线故意不完美（召回 0.5），用来证明「R07 必须上 LLM Judge」这个结论。只要一直是这 2 条，就不是问题；变成 3 条才是退化。
+**L3 那 3 个失败是正常的**：bigram 基线故意不完美（召回 0.43），用来证明「R07 必须上 LLM Judge」这个结论。只要一直是这 3 条（`R07-P1` / `R07-P3` / `R07-G1`，都是措辞不同但内容相关的正样本），就不是问题；换成别的条目才是退化。真实 Judge 同口径是 10/10。
 
 ---
 
@@ -82,13 +82,13 @@ L1   静态规则（确定性）          不变    样本+0    正确+0    ±0
 |---|---|---|---|---|
 | L1 静态规则 | 正则 / 结构解析 | R01-R06、R08、R09 | 17 | 17/17 |
 | L2 结构契约 | 字段校验 | R10 项目取舍理由 | 5 | 5/5 |
-| L3 语义判定 | bigram 基线 / LLM | R07 岗位相关性 | 8 | 6/8（基线） |
+| L3 语义判定 | bigram 基线 / LLM | R07 岗位相关性 | 10 | 7/10（基线）|
 | L4 数值溯源 | 三值匹配（连单位） | R11 事实现取 | 4 | 4/4 |
 | L5 交付门禁 | 构建器 + 人工 | 全部 | — | 交付时跑 |
 
-**总计 34 个评测单元**（L1 17 + L2 5 + L3 8 + L4 4），当前 32/34（94.1%）。L3 的 2 个是设计内的基线缺口。
+**总计 36 个评测单元**（L1 17 + L2 5 + L3 10 + L4 4），当前 33/36（91.7%）。L3 的 3 个是设计内的基线缺口。
 
-> 注：L3 用的是 `eval/r07-judge-cases.json` 的独立 8 条集，与 `rules.json` 里的 R07 样本不是同一批，不要按「14 golden + 14 badcase = 28」去核对 34 这个数。
+> 注：L3 的 10 条 = `eval/r07-judge-cases.json` 的 8 条场景 + `rules.json` 的 `R07-G1` / `R07-B1`（合并逻辑在 `scripts/r07-cases.js`）。所以别按「14 golden + 14 badcase = 28」去核对 36 这个数。
 
 ---
 
@@ -167,7 +167,7 @@ node assets/resume-template/build_resume.js "$DATA" "$OUT"
 | 0 | 无退化，且所有层都正常执行 |
 | 1 | 出现新增失败，**或**某层脚本执行报错（输出不是合法 JSON / 崩溃） |
 
-注意：**基线固有失败不影响退出码**。所以 `npm run eval` 现在是 0，哪怕 L3 有 2 条没过。
+注意：**基线固有失败不影响退出码**。所以 `npm run eval` 现在是 0，哪怕 L3 有 3 条没过。加新样本时也不会误报：基准里没有的样本失败会归到「新增样本未通过」，不算退化（见 §7）。
 
 GitHub Actions 示例：
 
@@ -198,32 +198,37 @@ GitHub Actions 示例：
 ```json
 {
   "createdAt": "2026-11-27T02:26:23.000Z",
-  "rules": { "version": "resume-rules/v5", "rules": 11, "golden": 14, "badcases": 14, "sha256": "cb1122665d52" },
+  "rules": { "version": "resume-rules/v5", "rules": 11, "golden": 14, "badcases": 14, "sha256": "cc6f3fa1363c" },
   "layers": [
-    { "layer": "L1", "total": 17, "correct": 17, "accuracy": 1, "failures": [] }
+    { "layer": "L1", "total": 17, "correct": 17, "accuracy": 1,
+      "keys": ["R01|golden|eval/fixtures/resume-good-1page.txt"],
+      "failures": [] }
   ],
-  "summary": { "total": 34, "correct": 32, "accuracy": 0.9412, "failing": ["L3"], "errored": [] },
-  "diff": { "baseline": "2026-11-27T10-26-23.json", "newFailures": [], "fixedFailures": [], "stillFailing": [] }
+  "summary": { "total": 36, "correct": 33, "accuracy": 0.9167, "failing": ["L3"], "errored": [] },
+  "diff": { "baseline": "2026-12-07T14-02-56.json", "newFailures": [], "fixedFailures": [],
+            "stillFailing": [], "newSamples": [] }
 }
 ```
 
 - `rules.sha256` — 规则文件的指纹，用来判断「这次指标变化是不是因为样本改了」
+- `layers[].keys` — **本次全部样本**的标识（不只是失败的）。有它才能区分「新加的样本没过」和「原来过的样本挂了」。老快照没这个字段，diff 时自动退回旧口径
 - `layers[].failures[].key` — 失败项的稳定标识（`规则|类型|fixture`），diff 靠它做集合比较
-- `diff` — 快照当时对比的基准和结果，事后回看不必再跑
+- `diff` — 快照当时对比的基准和结果，事后回看不必再跑。四类：`newFailures`（退化）、`newSamples`（新增样本未通过，不算退化）、`fixedFailures`（已修复）、`stillFailing`（基线固有）
 
 ---
 
-## 8. 当前基线（2026-11-27）
+## 8. 当前基线（2026-12-07）
 
 | 项 | 值 |
 |---|---|
 | 规则真源 | `resume-rules/v5`，11 条规则 / 14 golden / 14 badcase |
 | L1 静态规则 | 17/17 |
 | L2 结构契约 | 5/5 |
-| L3 语义基线 | 6/8（Acc 0.75 / P 1.0 / R 0.5） |
-| L3 真实 Judge | 8/8（最近一次） |
+| L3 语义基线 | 7/10（Acc 0.70 / P 1.0 / R 0.43） |
+| L3 真实 Judge | 10/10（最近一次） |
 | L4 数值溯源 | 4/4 |
 | L5 构建器 | 示例数据 1 页 18/18；真实数据 1 页 22/22 |
+| 合计 | 33/36（91.7%），L3 的 3 条为设计内基线缺口 |
 
 基线变动时请同步更新本表和 `eval-design.md`。
 
