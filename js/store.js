@@ -14,6 +14,8 @@
     analyzePhase: 0,
     analyzed: false,
     analysis: null,
+    /* 市场分析 Skill 的运行态：随每次分析自动跑一次，结果是简历第 3 个固定链接的来源 */
+    market: { status: 'idle', company: '', id: '', url: '', report: null, code: '', message: '', hint: '' },
     materials: blankMaterials(),
     sampleLoaded: false,
     answers: {},     // probeId -> 用户回答
@@ -35,9 +37,9 @@
   function blankMaterials() {
     return {
       city: '上海',   // 期望工作城市：唯一真源，默认上海；模型不得从 JD/公司总部推断
-      position: '', industry: '', companyType: '', stage: '',
+      position: '', company: '', companyType: '', stage: '',
       highlight: '', jd: '', resume: '', extra: '',
-      reportUrl: '', // 公司行业分析报告链接（另一 Agent 生成，per-JD；不送入模型，仅渲染用）
+      reportUrl: '', // 报告永久托管地址（可选覆盖；留空则用自动生成的市场分析报告链接）
       jdImages: []    // JD 截图预览数组（dataURL，最多 3 张，仅展示用，不参与分析）
     };
   }
@@ -83,6 +85,16 @@
     /* 输入专用：不渲染 */
     setMaterial: function (key, value) {
       RE.store.update(function (s) { s.materials[key] = value; }, false);
+    },
+
+    /* 市场分析状态：running / done / skipped / error；默认重渲染（面板要跟着变）。
+       整体替换而非合并：半截 patch 不会把上一家的 url / report 留下来。 */
+    setMarket: function (patch, shouldRender) {
+      RE.store.update(function (s) {
+        s.market = Object.assign({
+          status: 'idle', company: '', id: '', url: '', report: null, code: '', message: '', hint: ''
+        }, patch || {});
+      }, shouldRender);
     },
 
     setAnswer: function (id, value) {
@@ -172,6 +184,7 @@
         s.demoMode = false;
         s.resumeOverrides = {};
         s.analyzeError = err;
+        s.market = { status: 'idle', company: '', id: '', url: '', report: null, code: '', message: '', hint: '' };
         s.currentStep = 1;
         s.visited = { 1: true };
       });
@@ -186,6 +199,7 @@
         s.analyzing = false;
         s.analyzeError = null;
         s.demoMode = true;
+        s.market = { status: 'idle', company: '', id: '', url: '', report: null, code: '', message: '', hint: '' };
         s.answers = {}; s.bullets = {}; s.resumeOverrides = {};
         s.visited = { 1: true };
         s.currentStep = 1;
@@ -200,6 +214,7 @@
         s.visited = { 1: true }; s.dialog = null;
         s.lastFallback = null; s.bulletBusy = false;
         s.analyzeError = null; s.demoMode = false;
+        s.market = { status: 'idle', company: '', id: '', url: '', report: null, code: '', message: '', hint: '' };
       });
     }
   };

@@ -78,7 +78,7 @@
 
       window.addEventListener('load', function () {
         try {
-          var a = RE.ai.buildMockAnalysis({ position: 'AI 产品经理', industry: '互联网' });
+          var a = RE.ai.buildMockAnalysis({ position: 'AI 产品经理', company: '有赞' });
           RE.store.update(function (s) {
             s.materials.reportUrl = 'https://report.example.com/acme-2026?from=resume';
             if (mode === 'idle') { s.analyzed = false; return; }

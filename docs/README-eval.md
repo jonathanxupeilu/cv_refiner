@@ -266,3 +266,39 @@ FAIL  B02-b  编辑态（单栏文本版）链接同样是 <a>
 **找不到浏览器**：默认按顺序找 Edge / Chrome 的常见安装路径，都没有就报错退出。用 `--browser=<exe>` 或环境变量 `BROWSER_BIN` 指定。
 
 **逐条背景**（每个故障的真实证据、修法、残余风险）见 `eval-design.md` 第 9 节。
+
+---
+
+## 10. 第三条独立回归：市场分析 Skill（`npm run test:market`）
+
+简历之外还有一件交付物：随简历一起给 HR 的公司市场分析报告。它有两个引擎，同一个入口（`POST /api/market`）按环境裁决：
+
+| 引擎 | 产出 | 何时启用 |
+|---|---|---|
+| `python` | `F:/projects/market_research` 那条真管线：七维度模板、Tavily 检索、东方财富财务接口，一份 90–125 KB、50–81 条原文来源 | 隔壁目录有 `.venv` + `scripts/report.py` 时自动启用（`MARKET_ENGINE=auto`） |
+| `builtin` | 本仓库 `skills/market-research/` 的 9 板块，只靠模型记忆，无检索 | 找不到 Python 项目，或显式 `MARKET_ENGINE=builtin` |
+
+```bash
+npm run test:market        # 25 项断言，约 2 秒，不联网、不调模型、不碰 Python
+npm run test:market:live   # 真 spawn 一次 Python CLI，约 3–60 秒，挑已缓存的公司
+```
+
+**它不评价报告写得好不好**（那要人读），只守住四件机器能判的事：
+
+| 组 | 断言在守什么 | 数量 |
+|---|---|---|
+| 契约 | 提示词 / `schema.json` / `fixture.json` 三处字段对得上；缺顶层或子字段会被挡 | 6 |
+| 诚实性 | 报告里出现 `http(s)` 链接直接判失败（模型无检索能力，等于编引用）；`confidence` 非法值被归一 | 2 |
+| 渲染 | 九个板块都在、空数据不崩、所有字段转义（`<script>` 不会漏出来） | 3 |
+| 三出口 + 运行态 | 自动报告地址同时出现在页面头部 / 复制文本 / PDF 左栏；手填永久地址优先；都没有时整行不渲染；`file://`、无公司名、mock 模式都有可解释的跳过态 | 7 |
+| Python 引擎 | `detect` 只认「.venv + report.py」齐全的目录；能从句尾抠出「N 条来源」；Python 不存在时报 `PY_SPAWN_FAILED` 而不是挂起；python 引擎下不被本服务 mock 拦住；`report` 为 null 时面板照常渲染 | 5 |
+| 入口可见性 | 永久链接入口在「未生成 / 失败」状态下也可见（用户真实反馈过找不到）；第 1 步确实渲染出绑定 `materials.reportUrl` 的输入框 | 2 |
+
+**为什么「三出口」要单列一组**：报告链接的数据来源从「用户手填一个 URL」变成了「分析后自动生成」，取数入口是 `RE.reportLink.getUrl()`。任何出口绕过它，就会重现 2026-12-07 那次「页面有、复制没有」的 bug。这组测试用 `vm` 跑真实的 `data.js / ai.js / store.js / market.js / steps.js`，不是手写假 HTML。
+
+**什么时候必须跑**：改了 `RE.reportLink` / `state.market` 的结构、`skills/market-research/` 里任何文件、简历三个出口的渲染。**真跑 Python 引擎**用 `npm run test:market:live`（它只挑已缓存公司，不主动产生检索费用）；**真模型联调**走 `POST /api/market`，结果落在 `logs/market-last.json`、`logs/market-python.log` 与 `reports/<id>.html|json`。
+
+**已知残余风险**：
+
+1. 报告链接指向当前服务地址（`/report/<id>`），本地 `localhost` 发给 HR 打不开；容器重建后 `reports/` 会丢。所以面板提供了「下载 HTML」与「永久链接覆盖」（第 1 步填写）两个出口，测试只保证「有链接时三处一致」，保证不了「这个地址永远可达」。
+2. `python` 引擎依赖隔壁仓库的 `.venv` 与它自己的 `.env`（另一套 LLM / Tavily 密钥）。本仓库打 Docker 包时不带它 → 容器里自动落回 `builtin`，产物会从「带 81 条来源的七维度报告」退回「9 板块无检索报告」。这是设计上的降级，不是故障，但**不能对外承诺「容器里也是同一份报告」**。

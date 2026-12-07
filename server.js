@@ -8,6 +8,8 @@
      GET  /api/verify    用官方兼容 SDK 逐一比对候选端点，程序化判定 key/模型可用性
      POST /api/analyze   代理 DeepSeek，产出严格校验过的 analysis JSON
      POST /api/bullet    代理 DeepSeek，把追问回答转成简历 bullet
+     POST /api/market    市场分析 Skill：公司名 + 岗位 + JD → 结构化报告，落盘 reports/
+     GET  /report/:id    把落盘报告渲染成单文件 HTML（HR 打开无需访问口令）
 
    设计约束：
      - 密钥只在服务端 .env，绝不进前端、绝不打印值本身（只报长度/前缀/字符集）
@@ -19,11 +21,14 @@
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
 const OpenAI = require('openai').OpenAI;
 
 const ROOT = __dirname;
 const PROMPTS = path.join(ROOT, 'prompts');
 const LOGS = path.join(ROOT, 'logs');
+const SKILLS = path.join(ROOT, 'skills');
+const REPORTS = path.join(ROOT, 'reports');   // 市场分析报告落盘目录（已 gitignore，静态服务不可达）
 const MIME = {
   '.html': 'text/html; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
@@ -85,7 +90,14 @@ const CFG = {
   /* 7 条 rewrite × 5 风格 + 10 面试追问 + 完整简历，16K 实测不够 */
   maxTokens: Math.min(384000, Math.max(8000, Number(ENV.DEEPSEEK_MAX_TOKENS) || 32000)),
   /* 可选访问口令：公开平台部署时防止陌生人消耗 API 额度；不配置则完全关闭 */
-  accessToken: (ENV.APP_ACCESS_TOKEN || '').trim()
+  accessToken: (ENV.APP_ACCESS_TOKEN || '').trim(),
+  /* 市场分析报告用哪条管线：
+       auto    = 隔壁有 market_research 项目就用它，否则用本仓库内置的 9 板块（默认）
+       python  = 强制走 Python 项目（找不到就明确报错，不悄悄降级）
+       builtin = 只用本仓库内置渲染器 */
+  marketEngine: (ENV.MARKET_ENGINE || 'auto').trim().toLowerCase(),
+  /* 默认找仓库的兄弟目录：cv_refiner 与 market_research 同在 projects/ 下 */
+  marketPyHome: (ENV.MARKET_PY_HOME || path.resolve(ROOT, '..', 'market_research')).trim()
 };
 CFG.mode = (CFG.forceMock || !CFG.key) ? 'local-mock' : 'deepseek';
 
@@ -113,6 +125,11 @@ function logConfig() {
     ? '已启用（长度 ' + CFG.accessToken.length + '，仅 API 需要）'
     : '未启用 → 拿到链接的人都能调用 API，公开部署时建议设置 APP_ACCESS_TOKEN'));
   if (km.loaded && km.length < 20) console.log('⚠ 密钥长度偏短，请确认 .env 用的是 KEY= 等号写法（不是 KEY:）');
+  console.log('市场分析引擎    : ' + (MARKET_ENGINE === 'python'
+    ? 'python（' + MARKET_PY.home + '）'
+    : 'builtin 内置 9 板块' + (CFG.marketEngine === 'auto'
+      ? '（未找到 ' + CFG.marketPyHome + '，按内置引擎跑）'
+      : '（MARKET_ENGINE=builtin 指定）')));
   console.log('提示：确认上面出现「已加载」，即代表 .env 的值确实被读进来了。');
   console.log('────────────────────────────────────────');
 }
@@ -127,6 +144,21 @@ const PROMPT_ANALYZE = readPrompt('analyze.system.md');
 const PROMPT_BULLET = readPrompt('bullet.system.md');
 const PROMPT_JDOCR = readPrompt('jdocr.system.md');
 const SCHEMA = JSON.parse(readPrompt('analyze.schema.json'));
+
+/* ------------------------------------------------------------
+   2.1 市场分析 Skill：提示词 / 契约 / 渲染器同目录，改技能不改 server.js
+   ------------------------------------------------------------ */
+const MARKET_DIR = path.join(SKILLS, 'market-research');
+const MARKET = {
+  prompt: fs.readFileSync(path.join(MARKET_DIR, 'prompt.system.md'), 'utf8'),
+  schema: JSON.parse(fs.readFileSync(path.join(MARKET_DIR, 'schema.json'), 'utf8')),
+  renderer: require(path.join(MARKET_DIR, 'render.js')),
+  python: require(path.join(MARKET_DIR, 'python-engine.js'))
+};
+
+/* 引擎裁决：显式 python 但环境不全时保持 python 标记，请求时报错而不是偷偷换产出 */
+const MARKET_PY = CFG.marketEngine === 'builtin' ? null : MARKET.python.detect(CFG.marketPyHome);
+const MARKET_ENGINE = CFG.marketEngine === 'python' ? 'python' : (MARKET_PY ? 'python' : 'builtin');
 
 /* ------------------------------------------------------------
    3. SDK 客户端与错误分类
@@ -263,6 +295,82 @@ function validateAnalysis(a) {
     if (sum !== m.rows.length) errors.push('matching.summary 合计 ' + sum + ' ≠ rows 行数 ' + m.rows.length);
   }
   return errors;
+}
+
+/* ------------------------------------------------------------
+   4.1 市场分析报告：契约校验（复用上面的路径解析）+ 结构归一
+   校验比简历分析宽松一档：这是外部理解，宁可少写也不许编。
+   硬失败只有两类：顶层结构缺失 / 出现伪造引用链接。
+   ------------------------------------------------------------ */
+function validateMarket(r) {
+  const errors = [];
+  if (!r || typeof r !== 'object' || Array.isArray(r)) return ['输出不是 JSON 对象'];
+  for (const k of MARKET.schema.topLevel) if (!(k in r)) errors.push('缺少顶层字段 ' + k);
+  if (errors.length) return errors;
+
+  for (const [p, keys] of Object.entries(MARKET.schema.required)) {
+    resolvePath(r, p).forEach((o, i) => {
+      if (!o || typeof o !== 'object') { errors.push(p + '[' + i + '] 不是对象'); return; }
+      keys.forEach(k => { if (o[k] === undefined || o[k] === null) errors.push(p + '[' + i + '].' + k + ' 缺失'); });
+    });
+  }
+  for (const [p, allowed] of Object.entries(MARKET.schema.enums || {})) {
+    resolveField(r, p).forEach((res, i) => {
+      if (!res.obj) return;
+      if (res.value !== undefined && res.value !== null && !allowed.includes(res.value)) {
+        errors.push(p + '[' + i + '] 枚举值非法：' + res.value);
+      }
+    });
+  }
+  for (const [p, range] of Object.entries(MARKET.schema.counts || {})) {
+    const arr = getArray(r, p);
+    if (!Array.isArray(arr)) { errors.push(p + ' 不是数组'); continue; }
+    if (arr.length < range.min || arr.length > range.max) errors.push(p + ' 数量 ' + arr.length + ' 超出 ' + range.min + '-' + range.max);
+  }
+  /* 诚实性门禁：模型没有联网能力，出现具体链接基本等于编引用 */
+  const flat = JSON.stringify(r);
+  if (/https?:\/\//i.test(flat)) errors.push('报告中出现 http(s) 链接：模型无实时检索能力，禁止伪造引用');
+  return errors;
+}
+
+/* 模型偶尔少写一层数组或给 null：补成空壳而不是直接判失败，
+   由渲染器统一处理「未核实 / 未提供」，避免整份报告因一个空字段报废。 */
+function normalizeMarket(raw, ctx) {
+  ctx = ctx || {};
+  const obj = (raw && typeof raw === 'object' && !Array.isArray(raw)) ? raw : {};
+  const str = v => (v == null ? '' : (typeof v === 'string' ? v : String(v)));
+  const objOr = v => (v && typeof v === 'object' && !Array.isArray(v)) ? v : {};
+  const objArr = v => Array.isArray(v) ? v.filter(x => x && typeof x === 'object') : [];
+  const strArr = v => Array.isArray(v) ? v.map(str).filter(Boolean) : [];
+
+  obj.meta = Object.assign({ confidence: '中' }, objOr(obj.meta));
+  obj.meta.company = str(obj.meta.company) || str(ctx.company);
+  obj.meta.position = str(obj.meta.position) || str(ctx.position);
+  obj.meta.knowledgeCutoff = str(obj.meta.knowledgeCutoff) || '模型训练数据，非实时，投递前需自行核对';
+  if (!['高', '中', '低'].includes(obj.meta.confidence)) obj.meta.confidence = '中';
+
+  obj.snapshot = Object.assign({}, objOr(obj.snapshot));
+  ['oneLine', 'stage', 'scale', 'monetization'].forEach(k => { obj.snapshot[k] = str(obj.snapshot[k]); });
+  obj.snapshot.business = strArr(obj.snapshot.business);
+
+  obj.summary = objArr(obj.summary).slice(0, 3);
+  obj.market = Object.assign({}, objOr(obj.market));
+  ['definition', 'growth'].forEach(k => { obj.market[k] = str(obj.market[k]); });
+  obj.market.size = objArr(obj.market.size).slice(0, 3);
+  obj.market.drivers = strArr(obj.market.drivers);
+  obj.market.barriers = strArr(obj.market.barriers);
+  obj.competitors = objArr(obj.competitors).slice(0, 5);
+  obj.customers = Object.assign({}, objOr(obj.customers));
+  ['buyer', 'decision', 'payWillingness'].forEach(k => { obj.customers[k] = str(obj.customers[k]); });
+  obj.customers.segments = strArr(obj.customers.segments);
+  obj.moves = objArr(obj.moves).slice(0, 5);
+  obj.role = Object.assign({}, objOr(obj.role));
+  ['why', 'team'].forEach(k => { obj.role[k] = str(obj.role[k]); });
+  obj.role.kpi = strArr(obj.role.kpi);
+  obj.role.interviewAngles = strArr(obj.role.interviewAngles);
+  obj.talkingPoints = objArr(obj.talkingPoints).slice(0, 4);
+  obj.gaps = objArr(obj.gaps).slice(0, 5);
+  return obj;
 }
 
 /* LLM 常见三类 JSON 违规：字符串内真实换行、字符串内裸 ASCII 双引号、尾随逗号。
@@ -650,7 +758,7 @@ async function handleAnalyze(body) {
   const payload = JSON.stringify({
     materials: {
       city: materials.city || '',
-      position: materials.position || '', industry: materials.industry || '',
+      position: materials.position || '', company: materials.company || '',
       companyType: materials.companyType || '', stage: materials.stage || '',
       highlight: materials.highlight || '', jd: materials.jd || '',
       resume: materials.resume, extra: materials.extra || ''
@@ -792,6 +900,176 @@ async function handleBullet(body) {
     const c = classify(err);
     return { status: 502, payload: Object.assign({ ok: false }, c) };
   }
+}
+
+/* ------------------------------------------------------------
+   5a. /api/market：市场分析 Skill（公司名 + 岗位 + JD → 结构化报告）
+       与简历分析同构：真实模型 → 严格校验 → 失败显式报错，不伪造成功。
+       mock 模式直接拒绝：没有模型就不可能有公司信息，编出来的报告比没有更糟。
+   ------------------------------------------------------------ */
+function writeMarketLog(record) {
+  try {
+    fs.mkdirSync(LOGS, { recursive: true });
+    fs.writeFileSync(path.join(LOGS, 'market-last.json'),
+      JSON.stringify(Object.assign({ at: new Date().toISOString(), mode: CFG.mode, model: CFG.model }, record), null, 2));
+  } catch (e) { /* 日志失败不影响主链路 */ }
+}
+
+/* 5a-0. Python 引擎：把请求交给 market_research 的 CLI，产出它那一套七维度模板。
+   失败不降级到内置引擎 —— 两条产物的格式与证据密度差太远，静默换源会让人以为
+   拿到的是「带来源的研究报告」。宁可报错，让调用方自己决定要不要切引擎。 */
+async function handleMarketPython(ctx) {
+  const { company, position, city, jd } = ctx;
+  if (!MARKET_PY) {
+    return { status: 503, payload: {
+      ok: false, code: 'PY_NOT_FOUND', engine: 'python',
+      message: 'MARKET_ENGINE=python，但没找到可用的 market_research 项目',
+      hint: '需要 <项目>/.venv/Scripts/python.exe 与 scripts/report.py 同时存在；用 MARKET_PY_HOME 指定目录，或改 MARKET_ENGINE=builtin。'
+    } };
+  }
+
+  try { fs.mkdirSync(REPORTS, { recursive: true }); }
+  catch (e) {
+    return { status: 500, payload: { ok: false, code: 'REPORT_WRITE_FAILED', message: '报告目录不可写：' + e.message } };
+  }
+
+  const tmp = path.join(REPORTS, '.py-' + crypto.randomBytes(5).toString('hex') + '.html');
+  const focus = [city ? '工作城市 ' + city : '', String(jd || '').slice(0, 300)].filter(Boolean).join('；');
+  const res = await MARKET.python.run(MARKET_PY, { company, position, focus, out: tmp });
+
+  /* 完整输出留一份日志：失败时用户只能看到一行原因，根因要能查 */
+  try {
+    fs.writeFileSync(path.join(LOGS, 'market-python.log'),
+      JSON.stringify({ at: new Date().toISOString(), company, position, ok: res.ok, code: res.code || '',
+        message: res.message || '', lines: res.lines || [] }, null, 2));
+  } catch (e) { /* 日志失败不影响主链路 */ }
+
+  if (!res.ok) {
+    try { fs.unlinkSync(tmp); } catch (e) {}
+    writeMarketLog({ ok: false, stage: 'python', company, code: res.code, message: res.message });
+    return { status: res.code === 'PY_TIMEOUT' ? 504 : 502, payload: {
+      ok: false, engine: 'python', code: res.code || 'PY_FAILED',
+      message: res.message || '市场分析报告生成失败',
+      hint: res.hint || '', log: 'logs/market-python.log'
+    } };
+  }
+
+  const id = crypto.createHash('sha1').update(company + '|' + position + '|' + res.html).digest('hex').slice(0, 10);
+  const finalHtml = path.join(REPORTS, id + '.html');
+  try {
+    fs.renameSync(tmp, finalHtml);
+    const generatedAt = new Date().toLocaleString('zh-CN', { hour12: false });
+    fs.writeFileSync(path.join(REPORTS, id + '.json'), JSON.stringify({
+      id, engine: 'python',
+      meta: { company, position, industry: res.industry || '', sources: res.sources || 0,
+        generatedAt, elapsedMs: res.elapsedMs }
+    }, null, 2));
+    writeMarketLog({ ok: true, engine: 'python', company, id, sources: res.sources, elapsedMs: res.elapsedMs });
+    return { status: 200, payload: {
+      ok: true, engine: 'python', id, url: '/report/' + id, report: null,
+      sources: res.sources || 0, industry: res.industry || '',
+      elapsedMs: res.elapsedMs, generatedAt
+    } };
+  } catch (e) {
+    try { fs.unlinkSync(tmp); } catch (e2) {}
+    return { status: 500, payload: { ok: false, code: 'REPORT_WRITE_FAILED', message: '报告落盘失败：' + e.message } };
+  }
+}
+
+async function handleMarket(body) {
+  const company = String((body && body.company) || '').trim();
+  const position = String((body && body.position) || '').trim();
+  const city = String((body && body.city) || '').trim();
+  const jd = String((body && body.jd) || '').slice(0, 6000);
+  if (!company) {
+    return { status: 400, payload: {
+      ok: false, code: 'COMPANY_REQUIRED',
+      message: '缺少公司名称',
+      hint: '在第 1 步填写「公司名称」后，市场分析报告会随简历一起自动生成。'
+    } };
+  }
+  /* Python 引擎自带一套密钥与检索能力，不受本服务 mock 模式影响 */
+  if (MARKET_ENGINE === 'python') return handleMarketPython({ company, position, city, jd });
+
+  if (CFG.mode !== 'deepseek') {
+    return { status: 200, payload: {
+      ok: false, code: 'MOCK_MODE', mode: 'local-mock',
+      message: '本地 mock 模式不生成市场分析报告',
+      hint: '公司信息必须由真实模型产出，mock 模式不编造；接入 DEEPSEEK_API_KEY 后自动生效。'
+    } };
+  }
+
+  const started = Date.now();
+  const payload = JSON.stringify({
+    company, position, city, jd,
+    today: todayStr(),
+    instruction: '严格按 system 提示词的结构输出单个 JSON 对象，不要输出解释文字、不要输出链接。'
+  });
+
+  let lastRaw = '', lastFinish = '', lastErrors = [], parsed = null, usage = null;
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    let completion;
+    try {
+      completion = await callDeepSeek(MARKET.prompt, payload, {
+        max_tokens: Math.min(CFG.maxTokens, 8000),
+        temperature: 0.35
+      });
+    } catch (err) {
+      const c = classify(err);
+      writeMarketLog({ ok: false, stage: 'request', company, error: c });
+      return { status: 502, payload: Object.assign({ ok: false }, c) };
+    }
+    const choice = completion.choices && completion.choices[0];
+    lastFinish = choice && choice.finish_reason;
+    lastRaw = (choice && choice.message && choice.message.content) || '';
+    usage = completion.usage || null;
+
+    if (lastFinish === 'length' || !lastRaw.trim()) {
+      lastErrors = [lastFinish === 'length' ? '输出被 max_tokens 截断' : '模型返回空内容'];
+      continue;
+    }
+    let raw = null;
+    try { raw = parseJsonLoose(lastRaw); }
+    catch (e) { lastErrors = ['JSON 解析失败：' + e.message]; continue; }
+
+    const norm = normalizeMarket(raw, { company, position });
+    lastErrors = validateMarket(norm);
+    if (!lastErrors.length) { parsed = norm; break; }
+  }
+
+  if (!parsed) {
+    writeMarketLog({ ok: false, stage: 'parse', company, finishReason: lastFinish, errors: lastErrors, tail: lastRaw.slice(-200) });
+    return { status: 502, payload: {
+      ok: false, code: 'MARKET_BAD_OUTPUT',
+      message: '市场分析报告未通过结构校验：' + lastErrors.slice(0, 3).join('；'),
+      hint: '点「重新生成」重试一次；反复失败说明模型输出不稳定，可在第 2 步填永久链接覆盖，或稍后重试。'
+    } };
+  }
+
+  const generatedAt = new Date().toLocaleString('zh-CN', { hour12: false });
+  const id = crypto.createHash('sha1')
+    .update(company + '|' + position + '|' + JSON.stringify(parsed)).digest('hex').slice(0, 10);
+  const record = { id, report: parsed, meta: { company, position, model: CFG.model, generatedAt, elapsedMs: Date.now() - started } };
+  try {
+    fs.mkdirSync(REPORTS, { recursive: true });
+    fs.writeFileSync(path.join(REPORTS, id + '.json'), JSON.stringify(record, null, 2));
+  } catch (e) {
+    return { status: 500, payload: { ok: false, code: 'REPORT_WRITE_FAILED', message: '报告落盘失败：' + e.message } };
+  }
+  writeMarketLog({ ok: true, company, id, elapsedMs: record.meta.elapsedMs, usage });
+
+  return { status: 200, payload: {
+    ok: true, id, url: '/report/' + id, report: parsed,
+    elapsedMs: record.meta.elapsedMs, model: CFG.model, generatedAt
+  } };
+}
+
+/* 报告打不开时的统一落点：给出「为什么没了」和「怎么办」，不甩一个裸 404 */
+function reportGone(res, title, detail) {
+  res.writeHead(404, { 'Content-Type': 'text/html; charset=utf-8' });
+  res.end('<!doctype html><meta charset="utf-8"><title>' + title + '</title>' +
+    '<body style="font:15px/1.8 -apple-system,\'PingFang SC\',sans-serif;padding:48px;color:#333;max-width:720px">' +
+    '<h2>' + title + '</h2><p>' + detail + '</p></body>');
 }
 
 /* ------------------------------------------------------------
@@ -974,7 +1252,7 @@ function isBlocked(rel) {
   if (p === 'server.js' || p === 'package.json' || p === 'package-lock.json') return true;
   const segs = p.split('/');
   if (segs.some(s => s.startsWith('.'))) return true;               // .env / .git / .gitignore …
-  return /^(node_modules|logs|prompts|scripts)\//.test(p);
+  return /^(node_modules|logs|prompts|scripts|reports|skills)\//.test(p);
 }
 
 const server = http.createServer(async (req, res) => {
@@ -992,6 +1270,9 @@ const server = http.createServer(async (req, res) => {
       forceMock: CFG.forceMock, key: keyMask(CFG.key), prompts: 'prompts/*.md',
       schema: SCHEMA.version,
       authRequired: !!CFG.accessToken,
+      /* 前端据此决定「mock 模式是否连报告都不该发请求」：python 引擎自带密钥，不看本服务 mock */
+      marketEngine: MARKET_ENGINE,
+      marketEngineHome: MARKET_PY ? MARKET_PY.home : '',
       envChanged: flags.envChanged, pendingKey: flags.pendingKey,
       hint: flags.hint
     });
@@ -1008,7 +1289,7 @@ const server = http.createServer(async (req, res) => {
     try { return json(res, 200, await handleVerify()); }
     catch (e) { return json(res, 500, { ok: false, code: 'VERIFY_CRASH', message: String(e.message) }); }
   }
-  if (pathname === '/api/analyze' || pathname === '/api/bullet' || pathname === '/api/jd-ocr') {
+  if (pathname === '/api/analyze' || pathname === '/api/bullet' || pathname === '/api/jd-ocr' || pathname === '/api/market') {
     if (req.method !== 'POST') return json(res, 405, { ok: false, code: 'METHOD', message: '仅支持 POST' });
     let body;
     try { body = await readBody(req); }
@@ -1017,11 +1298,52 @@ const server = http.createServer(async (req, res) => {
       let r;
       if (pathname === '/api/analyze') r = await handleAnalyze(body);
       else if (pathname === '/api/jd-ocr') r = await handleJdOcr(body);
+      else if (pathname === '/api/market') r = await handleMarket(body);
       else r = await handleBullet(body);
       return json(res, r.status, r.payload);
     } catch (e) {
       return json(res, 500, { ok: false, code: 'SERVER_CRASH', message: String(e.message) });
     }
+  }
+
+  /* ---- 市场分析报告：落盘 JSON → 单文件 HTML ----
+     报告链接要发给 HR，因此这条路由不校验访问口令（id 为 40bit 内容哈希，不可枚举）。
+     只认 [a-f0-9]{6,32}，杜绝 ../ 之类的路径穿越。 */
+  const rm = pathname.match(/^\/report\/([a-f0-9]{6,32})$/);
+  if (rm) {
+    /* Python 引擎产出的是完整单文件 HTML（自带样式与交互），原样吐出去，
+       不要再套一层渲染：它那套版式就是交付物本身。 */
+    try {
+      const raw = fs.readFileSync(path.join(REPORTS, rm[1] + '.html'), 'utf8');
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' });
+      res.end(raw);
+      return;
+    } catch (e) { /* 没有 .html → 回落到内置引擎的 JSON 渲染 */ }
+
+    const file = path.join(REPORTS, rm[1] + '.json');
+    let rec;
+    try { rec = JSON.parse(fs.readFileSync(file, 'utf8')); }
+    catch (e) {
+      reportGone(res, '报告不存在或已被清理', '市场分析报告保存在服务端 reports/ 目录，容器重建后会丢失。' +
+        '请回到简历专家重新生成，或用第 2 步的「下载 HTML」保存副本。');
+      return;
+    }
+    /* Python 引擎的元数据没有结构化 report（正文在 .html 里）。走到这里说明 .html 丢了，
+       只剩一份元数据 —— 直接说清楚，不要让 renderer 对 undefined 抛栈。 */
+    if (!rec || !rec.report) {
+      reportGone(res, '报告正文已丢失', '这份报告由 Python 引擎生成，正文是 reports/' + rm[1] +
+        '.html，现在只剩元数据了。请点「重新生成」，或改用第 2 步的「永久报告链接」指向你自己托管的副本。');
+      return;
+    }
+    const html = MARKET.renderer.render(rec.report, {
+      company: rec.meta && rec.meta.company,
+      position: rec.meta && rec.meta.position,
+      generatedAt: rec.meta && rec.meta.generatedAt,
+      model: rec.meta && rec.meta.model
+    });
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' });
+    res.end(html);
+    return;
   }
 
   /* ---- 静态 ---- */
@@ -1048,7 +1370,9 @@ const server = http.createServer(async (req, res) => {
 });
 
 /* 供质量门禁直接 require 校验器，不启动 HTTP 服务 */
-module.exports = { CFG, SCHEMA, validateAnalysis, parseJsonLoose, repairJsonText,
+module.exports = { CFG, SCHEMA, validateAnalysis, validateMarket, normalizeMarket, MARKET,
+  MARKET_ENGINE, MARKET_PY,
+  parseJsonLoose, repairJsonText,
   insertMissingClosers, liftStrayRewriteMeta, stripPrematureRootClose, repairStructural,
   balanceClosers, normalizeStructure, normalizeSummary, normalizePeriods, todayStr,
   classify, keyMask, parseEnvText, healthFlags, accessAllowed };

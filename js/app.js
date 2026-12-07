@@ -129,6 +129,11 @@
       U.toast('请先填写目标 JD 与原始简历', false);
       return;
     }
+    /* 公司名称是市场分析报告的输入：没它就不可能有「附在简历上的公司理解」 */
+    if (!String(s.materials.company || '').trim()) {
+      U.toast('请先填写公司名称（用于生成市场分析报告）', false);
+      return;
+    }
     var materials = Object.assign({}, s.materials);
     delete materials.jdImages;  // 截图预览只在前端展示，不参与分析
     /* 记录输入规模，失败时可证明「简历确实已提交」，不是输入丢失 */
@@ -140,6 +145,8 @@
       /* 新分析即新交付：必须清掉上一轮保存的编辑版覆盖，否则会挡住新结果（回归根因） */
       st.lastFallback = null; st.analyzeError = null; st.demoMode = false;
       st.resumeOverrides = {};
+      /* 上一轮的市场报告也必须清掉：否则新公司的简历会挂着旧公司的报告链接 */
+      st.market = { status: 'idle', company: '', id: '', url: '', report: null, code: '', message: '', hint: '' };
     });
 
     var onProgress = function (i) { S.update(function (st) { st.analyzePhase = i; }); };
@@ -159,6 +166,16 @@
       S.go(2);
       var label = (S.state.runtime && S.state.runtime.providerLabel) || '本地 mock';
       U.toast('分析完成 · ' + label + ' · 已解锁全部 8 个步骤');
+
+      /* 顺带生成公司市场分析报告：与简历解耦，失败不拦流程（第 2 步面板会解释原因） */
+      if (!RE.market || !RE.market.run) return null;
+      try { return RE.market.run(materials); }
+      catch (e) { return null; }
+    }).then(function (mk) {
+      if (!mk) return;
+      if (mk.status === 'done') U.toast('公司市场分析报告已生成，并附到简历第 3 个链接');
+      else if (mk.status === 'skipped') U.toast('市场分析未生成：' + (mk.message || '未填写公司名称'), false);
+      else if (mk.status === 'error') U.toast('市场分析生成失败（' + (mk.code || 'ERROR') + '），简历正文不受影响', false);
     }).catch(function (err) {
       /* 关键：失败时绝不把示例数据冒充成用户简历的分析结果 */
       S.setAnalyzeError({
@@ -434,6 +451,12 @@
         }); break;
       case 'clear-jd-images':
         S.update(function (st) { st.materials.jdImages = []; }); break;
+      case 'market-retry':
+        U.toast('正在重新生成市场分析报告…');
+        RE.market.run(S.state.materials);
+        break;
+      case 'market-download':
+        RE.market.download(); break;
       case 'export-kind':
         S.update(function (st) { st.exportKind = el.getAttribute('data-kind'); }); break;
       case 'close-dialog':
@@ -461,7 +484,7 @@
       var btn = document.querySelector('[data-action="analyze"]');
       if (btn) {
         var m = S.state.materials;
-        btn.disabled = !(m.jd.trim() && m.resume.trim());
+        btn.disabled = !(m.jd.trim() && m.resume.trim() && String(m.company || '').trim());
       }
     } else if (t.hasAttribute('data-probe')) {
       S.setAnswer(t.getAttribute('data-probe'), t.value);

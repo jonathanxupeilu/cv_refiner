@@ -66,7 +66,6 @@
     '</div>';
   }
 
-  var INDUSTRIES = ['企业服务 / SaaS', '互联网 / 平台', '金融 / 保险', '零售 / 电商', '制造 / 供应链', '医疗 / 政企', '其他'];
   var COMPANY_TYPES = ['B 轮及以上成长型公司', '大厂 / 成熟业务线', '初创（A 轮及以前）', '国企 / 传统企业数字化', '外企', '不限'];
   var STAGES = ['转岗求职 · 已开始投递', '在职看机会', '定向准备某家公司面试', '已拿 offer 谈薪', '应届 / 实习'];
 
@@ -74,7 +73,7 @@
 
   RE.steps.render[1] = function (s) {
     var m = s.materials;
-    var canAnalyze = !!(m.jd.trim() && m.resume.trim());
+    var canAnalyze = !!(m.jd.trim() && m.resume.trim() && m.company.trim());
 
     var actionBar =
       '<div class="card card-subtle" style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:22px">' +
@@ -117,18 +116,20 @@
 
     var form =
       U.section('岗位与求职背景', 'A', '决定匹配口径与表达侧重',
-        '<div class="card"><div class="grid-2">' +
+        '<div class="card">' +
+        '<div class="card-hint" style="margin-bottom:12px">公司名称填全称（别名放括号，如「爱回收（万物新生）」）。分析时会自动生成该公司的市场分析报告，并作为简历的第 3 个链接附上。</div>' +
+        '<div class="grid-2">' +
           inputField('目标岗位', 'position', m.position, { req: true, ph: '如：AI 产品经理（B 端智能应用方向）' }) +
-          selectField('目标行业', 'industry', m.industry, INDUSTRIES) +
+          inputField('公司名称', 'company', m.company, { req: true, ph: '如：爱回收（万物新生）' }) +
           selectField('公司类型', 'companyType', m.companyType, COMPANY_TYPES) +
           selectField('求职阶段', 'stage', m.stage, STAGES) +
         '</div>' +
-        textareaField('希望突出的能力', 'highlight', m.highlight, { rows: 2, ph: '如：B 端业务抽象、数据驱动、0→1 落地…' }) +
-        inputField('公司行业分析报告链接', 'reportUrl', m.reportUrl, {
+        inputField('永久报告链接', 'reportUrl', m.reportUrl, {
           opt: '可选',
-          ph: 'https://…',
-          hint: '另一 Agent 生成的公司 / 行业分析报告地址。会显示在最终简历「AI Native简历」下方，投递时一并给 HR 看；留空或非 http(s) 链接则整行不显示。'
+          ph: 'https://…（你自己托管的那份）',
+          hint: '市场分析报告会自动生成，但自动地址指向本机服务，发给 HR 打不开。把报告传到 GitHub Pages / 对象存储后，把那边的地址填这里，简历三个出口（页面 / 复制 / PDF）一起切过去；留空则用自动地址。'
         }) +
+        textareaField('希望突出的能力', 'highlight', m.highlight, { rows: 2, ph: '如：B 端业务抽象、数据驱动、0→1 落地…' }) +
         '</div>') +
 
       jdSection +
@@ -267,12 +268,139 @@
       U.section('关键词', '04', d.keywords.length + ' 个', U.card(keywords)) +
       U.section('理想候选人画像', '05', '', U.callout(esc(d.idealCandidate))) +
       U.section('核心能力表', '06', '按 JD 权重排序',
-        U.table(['能力 / 级别', '权重', '能力说明', 'JD 依据'], compRows));
+        U.table(['能力 / 级别', '权重', '能力说明', 'JD 依据'], compRows)) +
+      marketPanel(s);
   };
 
   function miniStat(label, value) {
     return '<div><div class="sc-label">' + esc(label) + '</div><div style="font-size:13px;font-weight:600;margin-top:3px">' + esc(value) + '</div></div>';
   }
+
+  /* ========================================================
+     市场分析报告面板（第 2 步末尾）
+     数据来自 state.market（由 js/market.js 调 /api/market 写入）。
+     四种态都可解释：running / done / skipped（没公司名或 mock）/ error。
+     ======================================================== */
+  function marketPanel(s) {
+    var mk = s.market || { status: 'idle' };
+    var company = String((s.materials && s.materials.company) || mk.company || '').trim();
+    var note = mk.status === 'done' ? '随简历一起交付' :
+      (mk.status === 'running' ? '生成中' : (mk.status === 'idle' ? '待生成' : '未生成'));
+    var body;
+
+    if (mk.status === 'running') {
+      body = U.card('<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">' +
+        U.badge('生成中', 'blue') +
+        '<span class="card-hint">正在检索 <b>' + esc(company || '该公司') + '</b> 的行业与公司数据、拉财务接口；首次要跑检索，通常 20-90 秒，命中缓存约 3 秒。简历正文不受影响。</span>' +
+        '</div>', { cls: 'card-subtle' });
+
+    } else if (mk.status === 'done' && mk.engine === 'python') {
+      /* Python 引擎：正文是它自己那一整套模板，这里不复述内容，只给入口与出处 */
+      var pyUrl = RE.market && RE.market.abs ? RE.market.abs(mk.url) : '';
+      var facts = [];
+      if (mk.industry) facts.push('行业「' + esc(mk.industry) + '」按公司名自动判断');
+      if (mk.sources) facts.push(esc(String(mk.sources)) + ' 条来源');
+      body = '<div class="card">' +
+          '<div style="display:flex;align-items:center;gap:9px;flex-wrap:wrap;margin-bottom:12px">' +
+            U.badge('已生成 · 研究版', 'green') +
+            U.badge('market_research 模板', 'neutral') +
+            '<span class="card-hint" style="margin-left:auto">' + (facts.join(' · ') || '') + '</span>' +
+          '</div>' +
+          '<div style="font-size:14px;margin-bottom:10px">' + esc(company || mk.company || '该公司') +
+            ' 的完整报告已生成：七个维度，带原文来源与财务接口数据，不是模型凭记忆写的推断。</div>' +
+          '<div class="card-hint">行业趋势与生命周期 · 产业链上下游 · 竞争格局（波特五力）· 商业模式画布 · 公司位置 · 财务分析 · 优化建议</div>' +
+          '<div class="btn-row mt12">' +
+            (pyUrl ? '<a class="btn sm" href="' + esc(pyUrl) + '" target="_blank" rel="noopener">打开完整报告</a>' : '') +
+            '<button class="btn sm" data-action="market-download">下载 HTML</button>' +
+            '<button class="btn ghost sm" data-action="market-retry">重新生成</button>' +
+            '<span class="txt-3" style="font-size:11.5px">对外使用前按报告末尾的「来源与核对」逐条确认</span>' +
+          '</div>' +
+        '</div>';
+
+    } else if (mk.status === 'done' && mk.report) {
+      var r = mk.report || {};
+      var meta = r.meta || {};
+      var snap = r.snapshot || {};
+      var market = r.market || {};
+      var role = r.role || {};
+
+      var sums = (r.summary || []).map(function (x, i) {
+        return '<div class="card card-subtle"><div class="sc-label">判断 ' + (i + 1) + '</div>' +
+          '<div style="font-size:13.5px;font-weight:650;margin-top:4px;line-height:1.5">' + esc(x.point) + '</div>' +
+          '<div class="card-hint" style="margin-top:5px">' + esc(x.why) + '</div></div>';
+      }).join('');
+
+      var sizeRows = (market.size || []).map(function (x) {
+        return ['<b>' + esc(x.tier) + '</b>', esc(x.value || '未核实'), '<span class="muted">' + esc(x.basis) + '</span>'];
+      });
+      var kpis = (role.kpi || []).map(function (x) { return U.badge(x, 'neutral'); }).join(' ');
+
+      var url = RE.market && RE.market.abs ? RE.market.abs(mk.url) : '';
+      var linkLine = url
+        ? '<div class="card-hint">报告地址：<a class="link" href="' + esc(url) + '" target="_blank" rel="noopener">' + esc(url) + '</a></div>'
+        : '<div class="card-hint">报告已生成，但当前是以本地文件方式打开页面，拿不到可用的网址；请用 <code>npm start</code> 打开后再生成。</div>';
+
+      body = '<div class="card">' +
+          '<div style="display:flex;align-items:center;gap:9px;flex-wrap:wrap;margin-bottom:12px">' +
+            U.badge('已生成', 'green') +
+            U.badge('置信度 ' + (meta.confidence || '未标'), meta.confidence === '高' ? 'green' : (meta.confidence === '低' ? 'red' : 'amber')) +
+            '<span class="card-hint" style="margin-left:auto">' + esc(meta.confidenceNote || '') + '</span>' +
+          '</div>' +
+          '<div style="font-size:14px;margin-bottom:14px">' + esc(snap.oneLine || '') + '</div>' +
+          '<div class="grid-3">' + sums + '</div>' +
+          (sizeRows.length ? '<div class="mt16">' + U.table(['市场规模口径', '量级', '估算依据'], sizeRows) + '</div>' : '') +
+          (role.why ? '<div class="mt12"><div class="card-hint">这个岗位为什么存在</div>' +
+            '<div style="font-size:13.5px;margin-top:4px">' + esc(role.why) + '</div>' +
+            (kpis ? '<div class="mt12" style="display:flex;gap:6px;flex-wrap:wrap">' + kpis + '</div>' : '') + '</div>' : '') +
+          '<div class="divider" style="margin:14px 0"></div>' +
+          linkLine +
+          '<div class="btn-row mt12">' +
+            (url ? '<a class="btn sm" href="' + esc(url) + '" target="_blank" rel="noopener">打开完整报告</a>' : '') +
+            '<button class="btn sm" data-action="market-download">下载 HTML</button>' +
+            '<button class="btn ghost sm" data-action="market-retry">重新生成</button>' +
+            '<span class="txt-3" style="font-size:11.5px">AI 生成 · 非实时数据 · 对外使用前按报告里的「核实清单」逐项确认</span>' +
+          '</div>' +
+        '</div>' +
+        '<div class="mt12">' + U.callout('<strong>报告链接已接入简历</strong>：会以「' + esc(RE.reportLink.label) +
+          '」出现在简历头部、复制文本与 PDF 左栏——三个出口同源。若要把简历发给 HR，报告地址必须公网可达：' +
+          '本地 <code>localhost</code> 只有你自己能打开，请用「下载 HTML」自行托管，再把地址填进第 1 步的「永久报告链接」。', 'warn') + '</div>';
+
+    } else if (mk.status === 'skipped') {
+      body = U.callout('<strong>未生成市场分析报告</strong>　' + U.badge(mk.code || 'SKIPPED', 'neutral') + '<br>' +
+        esc(mk.message || '') + (mk.hint ? '<br><span class="txt-3">' + esc(mk.hint) + '</span>' : '') +
+        (mk.code === 'NO_COMPANY' ? '<div class="btn-row mt12"><button class="btn xs" data-action="goto" data-step="1">去填公司名称</button></div>' : ''),
+        'warn');
+
+    } else if (mk.status === 'error') {
+      body = '<div class="callout risk">' +
+        '<strong>市场分析报告生成失败</strong>　' + U.badge(mk.code || 'ERROR', 'red') + '<br>' +
+        esc(mk.message || '未知错误') +
+        (mk.hint ? '<br><span class="txt-3">' + esc(mk.hint) + '</span>' : '') +
+        '<div class="btn-row mt12"><button class="btn accent xs" data-action="market-retry">重新生成</button>' +
+        '<span class="txt-3" style="font-size:11.5px">简历正文不受影响，可直接继续。</span></div></div>';
+
+    } else {
+      body = U.callout('<strong>市场分析报告尚未生成</strong>：填好公司名称并开始分析后会自动生成。');
+    }
+
+    /* 永久链接：不看状态，永远显示。
+       之前这块只在「已生成」分支里，报告没生成过的人根本找不到入口（用户实际反馈过）。 */
+    var manual = String((s.materials || {}).reportUrl || '').trim();
+    var manualOk = /^https?:\/\/\S+$/i.test(manual);
+    body += '<div class="mt12">' + U.card(
+      '<div style="display:flex;align-items:center;gap:9px;flex-wrap:wrap">' +
+        '<div style="font-size:13.5px;font-weight:650">永久报告链接' +
+          (manualOk ? ' ' + U.badge('已覆盖', 'green') : '') + '</div>' +
+        '<span class="card-hint" style="margin-left:auto;max-width:56%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' +
+          (manualOk ? esc(manual) : '未设置 · 当前用自动生成的地址') + '</span>' +
+        '<button class="btn ghost xs" data-action="goto" data-step="1">去第 1 步填写</button>' +
+      '</div>' +
+      '<div class="card-hint" style="margin-top:6px">自动地址指向本机服务，发给 HR 打不开。把自己托管后的地址填进第 1 步的「永久报告链接」，简历页面 / 复制文本 / PDF 三个出口会一起切换；留空或非 http(s) 则用自动地址。</div>',
+      { cls: 'card-subtle' }) + '</div>';
+
+    return U.section('公司市场分析' + (company ? ' · ' + company : ''), '07', note, body);
+  }
+  RE.steps.marketPanel = marketPanel;
 
   /* ========================================================
      STEP 3 · 简历诊断
@@ -459,7 +587,7 @@
         '<button class="btn sm" data-action="export-pdf">导出 PDF / 打印</button>' +
         savedHtml +
         '<span class="txt-3" style="font-size:11.5px">完整 8 个板块 · 随上方风格切换 · PDF 为黄黑双栏单页（打印对话框「另存为 PDF」）' +
-          (RE.reportLink.getUrl() ? ' · 已附行业分析报告' : ' · 未填行业分析报告（第 1 步可补）') + '</span>' +
+          (RE.reportLink.getUrl() ? ' · 已附公司市场分析报告' : ' · 未附市场分析报告（第 2 步可重新生成）') + '</span>' +
       '</div>' + renderResume(s.analysis, style, s.bullets));
 
     return seg + styleNote + compare + final;
@@ -693,7 +821,7 @@
 
     var stats = '<div class="grid-4 mb0" style="margin-bottom:20px">' +
       statCard('匹配度评分', a.meta.score + ' / 100', '优化后目标 ≥ 80') +
-      statCard('目标岗位', a.meta.position, a.meta.industry) +
+      statCard('目标岗位', a.meta.position, a.meta.company) +
       statCard('追问完成', answered + ' / ' + probes.length, '已生成 bullet ' + generated + ' 条') +
       statCard('表达风格', U.styleLabel(s.style), '可在第 6 步切换') +
     '</div>' +
@@ -709,6 +837,25 @@
       { k: 'interview', label: '面试准备材料' },
       { k: 'full', label: '完整分析报告' }
     ];
+
+    /* 交付物清单：简历与市场分析报告是两份一起给 HR 的东西，这里明示状态 */
+    var mk = s.market || { status: 'idle' };
+    var mkUrl = RE.reportLink.getUrl();
+    var mkState = mk.status === 'done' && mkUrl
+      ? '<span class="badge green">已附报告链接</span> ' + esc((s.materials && s.materials.company) || mk.company || '')
+      : (mk.status === 'running' ? '<span class="badge blue">生成中</span> 稍后回第 2 步查看'
+        : (mk.status === 'skipped' ? '<span class="badge neutral">未生成</span> ' + esc(mk.message || '')
+          : (mk.status === 'error' ? '<span class="badge red">生成失败</span> ' + esc(mk.code || '')
+            : '<span class="badge neutral">未生成</span>')));
+    var delivery = '<div class="card card-subtle" style="margin-bottom:16px">' +
+      '<div class="card-title">本次交付物</div>' +
+      '<div class="card-hint" style="margin-top:4px">① 简历 PDF（黄黑双栏 A4 单页）　② 公司市场分析报告 —— ' + mkState + '</div>' +
+      (mk.status === 'done' && mkUrl
+        ? '<div class="btn-row mt12"><a class="btn sm" href="' + esc(mkUrl) + '" target="_blank" rel="noopener">打开市场分析报告</a>' +
+          '<button class="btn sm" data-action="market-download">下载 HTML</button>' +
+          '<span class="txt-3" style="font-size:11.5px">投递前确认地址公网可达；不稳定就下载后自行托管，再回第 2 步填永久链接</span></div>'
+        : '') +
+    '</div>';
     var picker = '<div class="card" style="margin-bottom:16px">' +
       '<div class="card-title">选择导出内容</div>' +
       '<div class="card-hint" style="margin-bottom:12px">最终简历导出为黄黑双栏 A4 单页 PDF（打印对话框 → 另存为 PDF，保存后核对页数）；其余内容复制到剪贴板。</div>' +
@@ -731,7 +878,7 @@
         esc(lines.slice(0, 18).join('\n')) + (lines.length > 18 ? '\n\n…（其余 ' + (lines.length - 18) + ' 行请复制后查看）' : '') +
       '</pre></div>';
 
-    return stats + picker + preview +
+    return stats + delivery + picker + preview +
       '<div class="mt16">' + U.callout('<strong>交付前自检</strong>：把简历中所有「X / Y / N」占位符替换为真实数字；' +
         '确认「主导 / 参与」与真实角色一致；确认 POC 明确标注「未上线」。这三点直接决定面试可信度。', 'warn') + '</div>';
   };

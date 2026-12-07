@@ -21,16 +21,20 @@
     url: 'https://jonathanxupeilu.github.io/ai-resume-site/'
   };
 
-  /* ---------------- 公司行业分析报告链接（per-JD，用户在第 1 步填写） ----------------
-     URL 不写死：每投一家公司就要换，由另一个 Agent 生成后粘贴到 materials.reportUrl。
+  /* ---------------- 公司市场分析报告链接（每投一家公司生成一次） ----------------
+     两个来源，优先级从高到低：
+       1. materials.reportUrl —— 用户自己托管后的永久地址（可选覆盖）
+       2. state.market.url    —— 市场分析 Skill 本次自动生成的报告（/report/<id>）
      空值 / 非 http(s) → 整行不渲染，三个出口（页面 / 复制 / PDF）行为一致。
      label 保持 6 字以内：打印版左栏仅 51mm，过长会把教育背景挤出单页。 */
   RE.reportLink = {
-    label: '行业分析报告',
+    label: '市场分析报告',
     getUrl: function () {
-      var m = (RE.store && RE.store.state && RE.store.state.materials) || {};
-      var v = String(m.reportUrl || '').trim();
-      return /^https?:\/\/\S+$/i.test(v) ? v : '';
+      var st = (RE.store && RE.store.state) || {};
+      var m = st.materials || {};
+      var manual = String(m.reportUrl || '').trim();
+      if (/^https?:\/\/\S+$/i.test(manual)) return manual;
+      return (RE.market && RE.market.abs) ? RE.market.abs((st.market || {}).url) : '';
     }
   };
 
@@ -38,7 +42,7 @@
   RE.sample = {
     city: '上海',
     position: 'AI 产品经理（B 端智能应用方向）',
-    industry: '企业服务 / SaaS',
+    company: '有赞',
     companyType: 'B 轮及以上成长型公司',
     stage: '转岗求职 · 已开始投递',
     highlight: 'B 端业务抽象能力、数据驱动、从 0 到 1 的需求定义与落地；希望把 ERP/WMS/经营分析经验转化为 AI 产品落地能力',

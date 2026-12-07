@@ -3,6 +3,7 @@
 .env.*
 !.env.example
 logs/
+reports/
 node_modules/
 .git/
 .gitignore
@@ -21,3 +22,13 @@ deploy.json
 DEPLOY.md
 Dockerfile
 .dockerignore
+
+# 个人素材与本机记忆：绝不进镜像
+cv&jd/
+.workbuddy/
+.scratch/
+
+# 个人素材与本机记忆：绝不进镜像
+cv&jd/
+.workbuddy/
+.scratch/

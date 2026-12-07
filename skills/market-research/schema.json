@@ -1,0 +1,35 @@
+{
+  "version": "market-research/v1",
+  "description": "市场分析 Skill 输出契约。与 skills/market-research/prompt.system.md 和 render.js 三处对齐：改字段必须同时改提示词、本文件与渲染器。思路来自 market-research-agent 框架（市场规模 / 竞争格局 / 客户 / 驱动力），裁剪为「求职者面试前能用」的粒度。",
+  "topLevel": ["meta", "snapshot", "summary", "market", "competitors", "customers", "moves", "role", "talkingPoints", "gaps"],
+  "required": {
+    "meta": ["company", "position", "knowledgeCutoff", "confidence", "confidenceNote"],
+    "snapshot": ["oneLine", "business", "stage", "scale", "monetization"],
+    "summary[]": ["point", "why"],
+    "market": ["definition", "size", "growth", "drivers", "barriers"],
+    "market.size[]": ["tier", "value", "basis"],
+    "competitors[]": ["name", "position", "edge", "gap"],
+    "customers": ["segments", "buyer", "decision", "payWillingness"],
+    "moves[]": ["when", "what", "signal", "confidence"],
+    "role": ["why", "team", "kpi", "interviewAngles"],
+    "talkingPoints[]": ["point", "hook"],
+    "gaps[]": ["item", "how"]
+  },
+  "counts": {
+    "summary": { "min": 3, "max": 3 },
+    "market.size": { "min": 3, "max": 3 },
+    "competitors": { "min": 3, "max": 5 },
+    "moves": { "min": 0, "max": 5 },
+    "talkingPoints": { "min": 3, "max": 4 },
+    "gaps": { "min": 3, "max": 5 }
+  },
+  "enums": {
+    "meta.confidence": ["高", "中", "低"],
+    "moves[].confidence": ["高", "中", "低"],
+    "market.size[].tier": ["TAM", "SAM", "SOM"]
+  },
+  "honesty": {
+    "forbidden": ["URL", "据…报道", "精确营收数字（无来源）"],
+    "note": "模型无实时检索能力；所有近期变动必须带 confidence，无法确认的写入 gaps。校验器对 http(s) 链接直接判失败。"
+  }
+}

@@ -8,8 +8,10 @@
     "verify": "node scripts/verify.js",
     "test:json": "node scripts/check-json-repair.js",
     "test:export": "node scripts/check-export.js",
+    "test:market": "node scripts/check-market.js",
     "pack": "node scripts/pack-deploy.js",
-    "eval": "node scripts/eval-snapshot.js"
+    "eval": "node scripts/eval-snapshot.js",
+    "test:market:live": "node scripts/check-market-live.js"
   },
   "dependencies": {
     "openai": "^7.56.0"

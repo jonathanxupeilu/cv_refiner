@@ -11,7 +11,10 @@ const path = require('path');
 const ROOT = path.resolve(__dirname, '..');
 const OUT = path.join(ROOT, 'deploy-package');
 
-const SKIP_DIRS = new Set(['node_modules', 'logs', '.git', 'deploy-package']);
+/* cv&jd 是本人的真实简历与 JD 素材、.workbuddy 是本机会话记忆：
+   两者都不进 git，同样不能进部署包（曾漏过，2.2MB 的个人材料被打进包里） */
+const SKIP_DIRS = new Set(['node_modules', 'logs', 'reports', '.git', 'deploy-package',
+  'cv&jd', '.workbuddy', '.scratch', '.venv']);
 function skipFile(name) {
   if (name === '.env') return true;
   if (name === '.env.example') return false;
@@ -51,6 +54,11 @@ const leaked = [];
   }
 })(OUT);
 if (fs.existsSync(path.join(OUT, 'logs'))) leaked.push('logs/');
+if (fs.existsSync(path.join(OUT, 'reports'))) leaked.push('reports/');
+if (fs.existsSync(path.join(OUT, 'cv&jd'))) leaked.push('cv&jd/（真实简历与 JD 素材）');
+if (fs.existsSync(path.join(OUT, '.workbuddy'))) leaked.push('.workbuddy/（本机记忆）');
+if (fs.existsSync(path.join(OUT, 'cv&jd'))) leaked.push('cv&jd/（真实简历与 JD 素材）');
+if (fs.existsSync(path.join(OUT, '.workbuddy'))) leaked.push('.workbuddy/（本机记忆）');
 
 console.log('部署包：' + OUT);
 console.log('文件数：' + files + '，大小：' + (bytes / 1024).toFixed(1) + ' KB');

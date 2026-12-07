@@ -8,3 +8,4 @@ deploy-package/
 .workbuddy/
 cv&jd/
 prompts/_*.generated.md
+reports/

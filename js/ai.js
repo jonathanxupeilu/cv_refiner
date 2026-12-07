@@ -41,6 +41,7 @@
     healthOk: false,
     envChanged: false,   // .env 被改过但服务未重启
     pendingKey: false,   // 磁盘上已有 Key，只差重启
+    marketEngine: 'builtin',   // python = 隔壁 market_research 项目；builtin = 本仓库 9 板块
     reason: '尚未探测服务端'
   };
 
@@ -81,6 +82,7 @@
           envChanged: !!h.envChanged,
           pendingKey: !!h.pendingKey,
           authRequired: !!h.authRequired,
+          marketEngine: h.marketEngine === 'python' ? 'python' : 'builtin',
           reason: h.mode === 'deepseek' ? '服务端已接入真实模型' : (h.hint || '服务端未配置 Key')
         };
         return RE.runtime;
@@ -182,7 +184,7 @@
     return {
       meta: {
         position: materials.position || '目标岗位',
-        industry: materials.industry || '',
+        company: materials.company || '',
         companyType: materials.companyType || '',
         stage: materials.stage || '',
         generatedAt: pad(now.getHours()) + ':' + pad(now.getMinutes()),
@@ -441,7 +443,7 @@
       L.push(iv.intro);
     } else {
       L.push('简历专家 · 完整分析报告');
-      L.push('目标岗位：' + analysis.meta.position + '｜行业：' + analysis.meta.industry);
+      L.push('目标岗位：' + analysis.meta.position + '｜公司：' + (analysis.meta.company || '未填写'));
       L.push('匹配度评分：' + analysis.meta.score + ' / 100｜生成时间：' + analysis.meta.generatedAt);
       L.push('');
       L.push('========== 2. JD 解析 ==========');
