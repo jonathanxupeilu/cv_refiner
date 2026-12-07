@@ -37,6 +37,7 @@
       city: '上海',   // 期望工作城市：唯一真源，默认上海；模型不得从 JD/公司总部推断
       position: '', industry: '', companyType: '', stage: '',
       highlight: '', jd: '', resume: '', extra: '',
+      reportUrl: '', // 公司行业分析报告链接（另一 Agent 生成，per-JD；不送入模型，仅渲染用）
       jdImage: ''     // JD 截图预览（dataURL，仅展示用，不参与分析）
     };
   }

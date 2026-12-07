@@ -117,6 +117,11 @@
           selectField('求职阶段', 'stage', m.stage, STAGES) +
         '</div>' +
         textareaField('希望突出的能力', 'highlight', m.highlight, { rows: 2, ph: '如：B 端业务抽象、数据驱动、0→1 落地…' }) +
+        inputField('公司行业分析报告链接', 'reportUrl', m.reportUrl, {
+          opt: '可选',
+          ph: 'https://…',
+          hint: '另一 Agent 生成的公司 / 行业分析报告地址。会显示在最终简历「AI Native简历」下方，投递时一并给 HR 看；留空或非 http(s) 链接则整行不显示。'
+        }) +
         '</div>') +
 
       jdSection +
@@ -446,7 +451,8 @@
         '<button class="btn sm" data-action="copy" data-kind="resume">复制最终简历</button>' +
         '<button class="btn sm" data-action="export-pdf">导出 PDF / 打印</button>' +
         savedHtml +
-        '<span class="txt-3" style="font-size:11.5px">完整 8 个板块 · 随上方风格切换 · PDF 为黄黑双栏单页（打印对话框「另存为 PDF」）</span>' +
+        '<span class="txt-3" style="font-size:11.5px">完整 8 个板块 · 随上方风格切换 · PDF 为黄黑双栏单页（打印对话框「另存为 PDF」）' +
+          (RE.reportLink.getUrl() ? ' · 已附行业分析报告' : ' · 未填行业分析报告（第 1 步可补）') + '</span>' +
       '</div>' + renderResume(s.analysis, style, s.bullets));
 
     return seg + styleNote + compare + final;
@@ -478,13 +484,20 @@
       return '<div class="rs-line"><span class="rs-meta" style="display:inline-block;width:62px">' + esc(x.k) + '</span>' + esc(x.v) + '</div>';
     }).join('');
 
+    /* 头部固定链接：个人产品集 → AI Native简历 → 行业分析报告（末项由用户第 1 步填写，空则不渲染） */
+    var headLinks = [
+      RE.portfolio && RE.portfolio.url ? { label: RE.portfolio.label, url: RE.portfolio.url } : null,
+      RE.aiResume && RE.aiResume.url ? { label: RE.aiResume.label, url: RE.aiResume.url } : null,
+      RE.reportLink.getUrl() ? { label: RE.reportLink.label, url: RE.reportLink.getUrl() } : null
+    ].filter(Boolean).map(function (x) {
+      return '<div class="resume-portfolio">' + esc(x.label) + '：<a href="' + esc(x.url) + '">' + esc(x.url) + '</a></div>';
+    }).join('');
+
     return '<div class="resume">' +
       '<div class="resume-head">' +
         '<div class="resume-name">' + esc(b.personal.name) + '</div>' +
         '<div class="resume-contact">' + esc(b.personal.contact) + '</div>' +
-        (RE.portfolio && RE.portfolio.url
-          ? '<div class="resume-portfolio">' + esc(RE.portfolio.label) + '：<a href="' + esc(RE.portfolio.url) + '">' + esc(RE.portfolio.url) + '</a></div>'
-          : '') +
+        headLinks +
       '</div>' +
       '<div class="resume-body">' +
         sec('求职意向', '<div class="rs-line"><b>' + esc(b.intention.line) + '</b></div><div class="rs-line rs-meta">' + esc(b.intention.sub) + '</div>') +
@@ -531,6 +544,20 @@
       return '<div class="contact-row">' + (k ? '<span class="ck">' + esc(k) + '</span>' : '') + '<span class="cv">' + esc(v) + '</span></div>';
     };
 
+    /* 左栏附链接：与页面 / 复制出口同源同序（个人产品集 → AI Native简历 → 行业分析报告）
+       每项独占 2 行（标签行 + URL 行），左栏 51mm；新增第三项后须重验「打印为 1 页」 */
+    var linkRows = [
+      RE.portfolio && RE.portfolio.url ? { label: RE.portfolio.label, url: RE.portfolio.url } : null,
+      RE.aiResume && RE.aiResume.url ? { label: RE.aiResume.label, url: RE.aiResume.url } : null,
+      RE.reportLink.getUrl() ? { label: RE.reportLink.label, url: RE.reportLink.getUrl() } : null
+    ].filter(Boolean).map(function (x) {
+      /* 必须用 <a href>：打印成 PDF 时浏览器才会写入 Link 注释，否则正文里的 URL 是死文本、点不动。
+         显示文本去掉协议头（左栏 51mm 一行仅容约 24 字符），href 保持完整 URL。 */
+      return '<div class="contact-row block"><span class="ck">' + esc(x.label) + '</span>' +
+        '<a class="cv link" href="' + esc(x.url) + '" target="_blank" rel="noopener">' +
+        esc(x.url.replace(/^https?:\/\//i, '')) + '</a></div>';
+    }).join('');
+
     var side = '<div class="side">' +
       '<div class="sblock"><h3>求职意向</h3>' +
         '<div class="intent-role">' + esc(b.intention.line) + '</div>' +
@@ -543,9 +570,7 @@
       '</div>' +
       '<div class="sblock"><h3>联系方式</h3>' +
         contactRows(b.personal.contact).map(function (r) { return row(r.k, r.v); }).join('') +
-        (RE.portfolio && RE.portfolio.url
-          ? '<div class="contact-row block"><span class="ck">' + esc(RE.portfolio.label) + '</span><span class="cv link">' + esc(RE.portfolio.url) + '</span></div>'
-          : '') +
+        linkRows +
       '</div>' +
       '<div class="sblock"><h3>教育背景</h3>' +
         (b.education || []).map(function (e) {

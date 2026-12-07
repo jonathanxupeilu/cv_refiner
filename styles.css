@@ -474,6 +474,9 @@ td .cell-sub { display: block; color: var(--ink-3); font-size: 11.5px; margin-to
 .rr-page .contact-row .ck { color: #9a9a9a; flex: 0 0 8mm; }
 .rr-page .contact-row .cv { font-size: 7.1pt; letter-spacing: 0; }
 .rr-page .contact-row .cv.link { word-break: break-all; }
+/* 链接必须是 <a>：PDF 依赖它生成 Link 注释才可点击；下划线给可点的视觉信号，颜色沿用正文 */
+.rr-page .contact-row a.cv.link { color: inherit; text-decoration: underline; text-underline-offset: 1.5px; }
+.rr-page .contact-row a.cv.link:hover { color: #FFD400; }
 /* 长 URL 在 8mm 标签列内会碎成 3 行：整行 block，让链接吃满栏宽 */
 .rr-page .contact-row.block { display: block; }
 .rr-page .contact-row.block .ck { display: block; margin-bottom: 0.5mm; }

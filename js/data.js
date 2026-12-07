@@ -15,6 +15,25 @@
     url: 'https://product-portfolio-64161.app.workbuddy.host/?sharecode=KXYOD734DM'
   };
 
+  /* ---------------- AI Native 简历链接（紧跟个人产品集之后，三出口共用） ---------------- */
+  RE.aiResume = {
+    label: 'AI Native简历',
+    url: 'https://jonathanxupeilu.github.io/ai-resume-site/'
+  };
+
+  /* ---------------- 公司行业分析报告链接（per-JD，用户在第 1 步填写） ----------------
+     URL 不写死：每投一家公司就要换，由另一个 Agent 生成后粘贴到 materials.reportUrl。
+     空值 / 非 http(s) → 整行不渲染，三个出口（页面 / 复制 / PDF）行为一致。
+     label 保持 6 字以内：打印版左栏仅 51mm，过长会把教育背景挤出单页。 */
+  RE.reportLink = {
+    label: '行业分析报告',
+    getUrl: function () {
+      var m = (RE.store && RE.store.state && RE.store.state.materials) || {};
+      var v = String(m.reportUrl || '').trim();
+      return /^https?:\/\/\S+$/i.test(v) ? v : '';
+    }
+  };
+
   /* ---------------- 示例输入材料 ---------------- */
   RE.sample = {
     city: '上海',
