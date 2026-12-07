@@ -455,6 +455,9 @@ td .cell-sub { display: block; color: var(--ink-3); font-size: 11.5px; margin-to
 /* ---------------- PDF 导出（打印视图） ---------------- */
 /* 屏幕上隐藏；window.print() 时只渲染简历容器，浏览器「另存为 PDF」即交付文件 */
 .print-root { display: none; }
+/* 未生成简历就打印时给一句说明，避免白纸一张 */
+.print-tip { padding: 24mm 20mm; font-family: "Microsoft YaHei", "PingFang SC", sans-serif;
+  font-size: 13pt; line-height: 1.9; color: #333; }
 
 /* ---------------- 黄黑双栏打印模板 ----------------
    移植自 resume-expert Skill assets/resume-template（delivery-spec v1 定稿，参数勿随意改动）。

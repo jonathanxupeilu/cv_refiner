@@ -175,6 +175,22 @@
   /* 零依赖方案：把当前风格的最终简历填入隐藏打印容器，window.print() 弹出打印对话框，
      用户选「另存为 PDF」即得交付文件。@media print 只显示 print-root（styles.css），
      且 @page margin:0 使浏览器页眉页脚（应用名 / URL）无渲染空间。 */
+
+  /* 填充打印容器（按钮导出与浏览器菜单打印共用） */
+  function fillPrintRoot() {
+    var s = S.state;
+    var el = document.getElementById('print-root');
+    if (!el) return;
+    if (!s.analyzed) {
+      el.innerHTML = '<div class="print-tip">尚未生成简历。<br />请先在第 1–5 步完成 JD 录入与 AI 分析，再导出 PDF。</div>';
+      return;
+    }
+    var saved = (s.resumeOverrides || {})[s.style];
+    el.innerHTML = (typeof saved === 'string' && saved.trim())
+      ? RE.steps.renderResumeTextToHtml(saved)
+      : RE.steps.renderResumePrintable(s.analysis, s.style, s.bullets);
+  }
+
   function exportPdf() {
     var s = S.state;
     if (!s.analyzed) { U.toast('请先完成分析', false); return; }
@@ -184,10 +200,7 @@
     var prevTitle = document.title;
     var b = s.analysis.resumeBase;
     document.title = (b.personal.name || '简历') + '-' + (s.analysis.meta.position || '').replace(/[\\/:*?"<>|]/g, '');
-    var saved = (s.resumeOverrides || {})[s.style];
-    document.getElementById('print-root').innerHTML = (typeof saved === 'string' && saved.trim())
-      ? RE.steps.renderResumeTextToHtml(saved)
-      : RE.steps.renderResumePrintable(s.analysis, s.style, s.bullets);
+    fillPrintRoot();
     function restoreTitle() { document.title = prevTitle; }
     window.addEventListener('afterprint', restoreTitle);
     U.toast('已唤起打印（黄黑双栏版式）：选「另存为 PDF」，保存后请核对为 1 页；溢出请切简洁风格');
@@ -198,6 +211,17 @@
       restoreTitle();
     }, 3000);
   }
+
+  /* 浏览器菜单打印 / Ctrl+P 不会经过「导出 PDF」按钮，print-root 此时是空的，预览一片白。
+     在 beforeprint 里补一次填充，让任何来源的打印都能看到当前简历。 */
+  window.addEventListener('beforeprint', function () {
+    var el = document.getElementById('print-root');
+    if (el && !el.innerHTML.trim()) fillPrintRoot();
+  });
+  window.addEventListener('afterprint', function () {
+    var el = document.getElementById('print-root');
+    if (el) el.innerHTML = '';
+  });
 
   /* ---------------- JD 截图上传 ---------------- */
   /* canvas 压缩：长边 ≤1600px、JPEG 0.82。data: URL 画图不会污染画布，file:// 直开可用。 */
