@@ -616,12 +616,22 @@
     return '<div class="rr-page">' + side + main + '</div>';
   };
 
-  /* 用户保存的编辑版简历 → 可打印 HTML：按行渲染，原样保留手动编辑内容 */
+  /* 用户保存的编辑版简历 → 可打印 HTML：按行渲染，原样保留手动编辑内容。
+     URL 必须转成 <a href>：编辑态导出走这条路径，纯文本 URL 在 PDF 里没有 Link 注释，
+     点不动（pypdf 实测 0 个 /Annots）。未编辑态走 renderResumePrintable，本就带 <a>。 */
   RE.steps.renderResumeTextToHtml = function (text) {
+    /* 在已转义的文本上识别 URL 并包成链接：href 与显示文本都用转义后的原串，
+       形如 &amp; 的实体会被浏览器还原，不影响跳转。排除中文标点，避免把句末
+       的「。」「，」吃进 URL。 */
+    function linkify(escaped) {
+      return escaped.replace(/(https?:\/\/[^\s<>"'，。、；：）」]+)/g, function (u) {
+        return '<a class="link" href="' + u + '" target="_blank" rel="noopener">' + u + '</a>';
+      });
+    }
     return '<div class="resume resume-text">' + esc(text).split('\n').map(function (line) {
       if (/^【.+】$/.test(line)) return '<div class="rs-line" style="font-weight:700;margin:10px 0 4px">' + line + '</div>';
-      if (/^\s+- /.test(line)) return '<div class="rs-line" style="padding-left:14px">' + line.replace(/^\s+/, '') + '</div>';
-      return '<div class="rs-line">' + (line || '&nbsp;') + '</div>';
+      if (/^\s+- /.test(line)) return '<div class="rs-line" style="padding-left:14px">' + linkify(line.replace(/^\s+/, '')) + '</div>';
+      return '<div class="rs-line">' + (linkify(line) || '&nbsp;') + '</div>';
     }).join('') + '</div>';
   };
 
