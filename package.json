@@ -6,6 +6,7 @@
   "scripts": {
     "start": "node server.js",
     "verify": "node scripts/verify.js",
+    "test:json": "node scripts/check-json-repair.js",
     "pack": "node scripts/pack-deploy.js",
     "eval": "node scripts/eval-snapshot.js"
   },

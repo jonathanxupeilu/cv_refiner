@@ -38,7 +38,7 @@
       position: '', industry: '', companyType: '', stage: '',
       highlight: '', jd: '', resume: '', extra: '',
       reportUrl: '', // 公司行业分析报告链接（另一 Agent 生成，per-JD；不送入模型，仅渲染用）
-      jdImage: ''     // JD 截图预览（dataURL，仅展示用，不参与分析）
+      jdImages: []    // JD 截图预览数组（dataURL，最多 3 张，仅展示用，不参与分析）
     };
   }
 

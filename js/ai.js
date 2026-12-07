@@ -235,13 +235,14 @@
     return base + '（结合你的补充：' + first + '）';
   }
 
-  /* JD 截图 → JD 文本（POST /api/jd-ocr，OpenAI 兼容多模态）。
-     需要服务端已接入真实模型；mock 模式 / 模型不支持图片时显式报错，不静默。 */
-  RE.ai.extractJdFromImage = function (dataURL) {
+  /* JD 截图（最多 3 张）→ JD 文本（POST /api/jd-ocr，OpenAI 兼容多模态）。
+     兼容传入单张 dataURL 字符串；mock 模式 / 模型不支持图片时显式报错，不静默。 */
+  RE.ai.extractJdFromImage = function (dataURLs) {
+    var images = Array.isArray(dataURLs) ? dataURLs : [dataURLs];
     return RE.ai.apiFetch('/api/jd-ocr', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ image: dataURL })
+      body: JSON.stringify({ images: images, image: images[0] })  /* image 为旧版单图字段，兼容回退 */
     })
       .then(function (r) {
         return r.json().then(function (p) {

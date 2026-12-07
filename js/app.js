@@ -130,7 +130,7 @@
       return;
     }
     var materials = Object.assign({}, s.materials);
-    delete materials.jdImage;   // 截图预览只在前端展示，不参与分析
+    delete materials.jdImages;  // 截图预览只在前端展示，不参与分析
     /* 记录输入规模，失败时可证明「简历确实已提交」，不是输入丢失 */
     var inputEvidence = {
       jd: materials.jd.length, resume: materials.resume.length, extra: (materials.extra || '').length
@@ -222,23 +222,33 @@
     });
   }
 
-  function handleJdFile(file) {
-    var s = S.state;
-    if (!file) return;
-    if (!/^image\//.test(file.type)) { U.toast('请选择 PNG / JPG / WebP 图片', false); return; }
-    U.toast('正在压缩并识别 JD 截图…');
-    compressImage(file, 1600, 0.82).then(function (dataURL) {
-      S.update(function (st) { st.materials.jdImage = dataURL; });   // 显示预览
-      return RE.ai.extractJdFromImage(dataURL);
-    }).then(function (jd) {
-      S.update(function (st) { st.materials.jd = jd; });             // 重渲染后 textarea 已带文本
-      U.toast('识别完成：已转录 ' + jd.length + ' 字 JD，请核对后再开始分析');
-    }).catch(function (err) {
-      var msg = (err && err.code === 'VISION_UNSUPPORTED')
-        ? '当前模型不支持图片识别，请直接粘贴 JD 文本'
-        : ((err && err.code ? err.code + '：' : '') + (err && err.message || '识别失败'));
-      U.toast(msg, false);
+  /* 最多 3 张；可分批选，累计上限 3。每次把当前全部截图一起送识别，便于跨图去重与按顺序拼接。 */
+  function handleJdFiles(files) {
+    var list = Array.prototype.slice.call(files || []).filter(function (f) {
+      return /^image\//.test(f.type);
     });
+    if (!list.length) { U.toast('请选择 PNG / JPG / WebP 图片', false); return; }
+    var room = 3 - ((S.state.materials.jdImages || []).length);
+    if (room <= 0) { U.toast('最多上传 3 张 JD 截图，请先移除已有截图', false); return; }
+    var picked = list.slice(0, room);
+    if (list.length > room) U.toast('最多上传 3 张，已忽略多出的 ' + (list.length - room) + ' 张');
+    U.toast('正在压缩并识别 ' + picked.length + ' 张 JD 截图…');
+    Promise.all(picked.map(function (f) { return compressImage(f, 1600, 0.82); }))
+      .then(function (dataURLs) {
+        var all = (S.state.materials.jdImages || []).concat(dataURLs);
+        S.update(function (st) { st.materials.jdImages = all; });   // 显示预览
+        return RE.ai.extractJdFromImage(all).then(function (jd) { return { jd: jd, count: all.length }; });
+      })
+      .then(function (res) {
+        S.update(function (st) { st.materials.jd = res.jd; });       // 重渲染后 textarea 已带文本
+        U.toast('识别完成：已转录 ' + res.count + ' 张截图、' + res.jd.length + ' 字 JD，请核对后再开始分析');
+      })
+      .catch(function (err) {
+        var msg = (err && err.code === 'VISION_UNSUPPORTED')
+          ? '当前模型不支持图片识别，请直接粘贴 JD 文本'
+          : ((err && err.code ? err.code + '：' : '') + (err && err.message || '识别失败'));
+        U.toast(msg, false);
+      });
   }
 
   /* ---------------- 复制 / Dialog ---------------- */
@@ -308,8 +318,14 @@
         openCopy(el.getAttribute('data-kind') || 'resume'); break;
       case 'export-pdf':
         exportPdf(); break;
-      case 'clear-jd-image':
-        S.update(function (st) { st.materials.jdImage = ''; }); break;
+      case 'remove-jd-image':
+        S.update(function (st) {
+          st.materials.jdImages = (st.materials.jdImages || []).filter(function (_, i) {
+            return i !== Number(el.getAttribute('data-index'));
+          });
+        }); break;
+      case 'clear-jd-images':
+        S.update(function (st) { st.materials.jdImages = []; }); break;
       case 'export-kind':
         S.update(function (st) { st.exportKind = el.getAttribute('data-kind'); }); break;
       case 'close-dialog':
@@ -352,7 +368,7 @@
     var t = e.target;
     if (!t) return;
     if (t.matches && t.matches('[data-jd-file]')) {
-      handleJdFile(t.files && t.files[0]);
+      handleJdFiles(t.files);
       t.value = '';   // 允许重复选择同一文件
       return;
     }

@@ -311,7 +311,7 @@ function repairJsonText(t) {
    {"jdParse":…,"probes":[…]},"rewrite":…},"interview":{…},}
    用括号深度栈找出所有「depth 归零后仍有后续内容」的 }，删掉并用逗号接上；
    再修末尾 ",}" 笔误（少写一层闭合）、按栈补齐缺失闭合符。 */
-function mergePrematureRootClose(t) {
+function stripPrematureRootClose(t) {
   let s = t;
   for (let it = 0; it < 20; it++) {
     let depth = 0, inStr = false, esc = false, pos = -1;
@@ -335,9 +335,30 @@ function mergePrematureRootClose(t) {
     if (!after.trimStart().startsWith(',')) after = ',' + after;
     s = s.slice(0, pos) + after;
   }
+  return s;
+}
+function mergePrematureRootClose(t) {
+  let s = stripPrematureRootClose(t);
   s = s.replace(/,\s*\}\s*$/, '}');       // 末尾 ",}" → "}"（模型少写一层的笔误）
   s = s + balanceClosers(s);
   try { JSON.parse(s); return s; } catch (e) { return null; }
+}
+/* 组合修复：单次「删提前闭合」或「补缺失 }」都不足以覆盖真实输出。
+   模型可能先提前闭合根对象（9380），删掉后又暴露出另一个元素少写 }（13531）；
+   必须交替执行直到稳定，任一轮 parse 成功即返回。 */
+function repairStructural(t) {
+  let s = t;
+  for (let i = 0; i < 10; i++) {
+    const before = s;
+    s = stripPrematureRootClose(s);
+    s = insertMissingClosers(s);
+    s = stripPrematureRootClose(s);
+    const closers = balanceClosers(s);
+    if (closers) s += closers;
+    try { JSON.parse(s); return s; } catch (e) { /* 继续下一轮 */ }
+    if (s === before) break;
+  }
+  return null;
 }
 /* 栈式补齐缺失的闭合符（模型常在结尾少写 }），基于已修复引号的文本扫描 */
 function balanceClosers(s) {
@@ -409,6 +430,22 @@ function normalizeSummary(a) {
   });
   a.matching.summary = after;
   return { before, after };
+}
+/* 模型会把「待核对 / 待确认」写进 period（尤其在时间接近或晚于其训练截止年份时）。
+   契约要求 period 只能来自原文或留空，交付简历不能出现这类占位词：
+   统一清空并记录，便于在日志里追溯是哪几条被清理。 */
+const PERIOD_PLACEHOLDER = /^\s*(待核对|待确认|待核实|待定|待补|未知|不详|未提供|TBD|N\/A)\s*$/i;
+function normalizePeriods(obj) {
+  const fixed = [];
+  const fix = (list, label) => (Array.isArray(list) ? list : []).forEach((it, i) => {
+    if (it && typeof it.period === 'string' && PERIOD_PLACEHOLDER.test(it.period)) {
+      fixed.push(label + '[' + i + '].period=' + it.period);
+      it.period = '';
+    }
+  });
+  const b = obj && obj.resumeBase;
+  if (b) { fix(b.experience, 'experience'); fix(b.projects, 'projects'); fix(b.education, 'education'); }
+  return fixed;
 }
 /* 「嵌套对象/数组漏写闭合符」修复器（实测案例：rewrite[] 元素的 after 对象
    （5 风格键）后漏 }，reason/risk 被吞进 after，下一个元素的 { 出现在 key
@@ -547,6 +584,7 @@ function tryParse(t) {
     mergePrematureRootClose(t), mergePrematureRootClose(repaired),
     mended, mendedRaw,
     mergePrematureRootClose(mended), mergePrematureRootClose(mendedRaw),
+    repairStructural(t), repairStructural(repaired),
     closers ? repaired + closers : null,
     closers ? mergePrematureRootClose(repaired + closers) : null,
     closers ? insertMissingClosers(repaired + closers) : null
@@ -617,6 +655,7 @@ async function handleAnalyze(body) {
       highlight: materials.highlight || '', jd: materials.jd || '',
       resume: materials.resume, extra: materials.extra || ''
     },
+    today: todayStr(),
     instruction: '请严格按 system 提示词里的字段契约输出单个 JSON 对象，不要输出任何解释文字。'
   });
 
@@ -654,10 +693,11 @@ async function handleAnalyze(body) {
         const norm = normalizeStructure(candidate, SCHEMA.topLevel);
         const summaryFix = normalizeSummary(norm.obj);
         const rewriteLift = liftStrayRewriteMeta(norm.obj);
+        const periodFix = normalizePeriods(norm.obj);
         const errs = validateAnalysis(norm.obj);
         if (!errs.length) {
           parsed = norm.obj;
-          normInfo = { norm, summaryFix, rewriteLift };
+          normInfo = { norm, summaryFix, rewriteLift, periodFix };
           break;
         }
         validateErrors = errs;
@@ -710,10 +750,17 @@ async function handleAnalyze(body) {
     attemptsLog, inputSizes,
     normalizedFields: normInfo.norm.lifted, foldedFields: normInfo.norm.folded,
     summaryFix: normInfo.summaryFix, rewriteLift: normInfo.rewriteLift,
+    periodFix: normInfo.periodFix,
     elapsedMs: parsed.meta.elapsedMs });
   return { status: 200, payload: { ok: true, analysis: parsed } };
 }
 function pad(n) { return n < 10 ? '0' + n : '' + n; }
+/* 本地日期 YYYY-MM-DD：注入提示词，供模型判断简历时间线是否「未来」，
+   避免模型以训练截止年份为「当前」、把 2026 年项目误判为未来并改写为「待核对」 */
+function todayStr(d) {
+  d = d || new Date();
+  return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+}
 
 async function handleBullet(body) {
   if (CFG.mode !== 'deepseek') {
@@ -748,25 +795,38 @@ async function handleBullet(body) {
 }
 
 /* ------------------------------------------------------------
-   5b. /api/jd-ocr：JD 截图 → JD 文本（OpenAI 兼容多模态，image_url）
-       - 前端已用 canvas 压缩（长边 ≤1600px，JPEG 0.82）；这里再兜底校验大小
+   5b. /api/jd-ocr：JD 截图（最多 3 张）→ JD 文本（OpenAI 兼容多模态，image_url）
+       - 前端已用 canvas 压缩（长边 ≤1600px，JPEG 0.82）；这里再兜底校验张数与大小
+       - 图片按输入顺序一次送入模型，由提示词负责跨图去重与顺序拼接
        - 模型不支持图片时 classify 给 VISION_UNSUPPORTED，前端明确提示粘贴文本
    ------------------------------------------------------------ */
 const IMG_MIME_OK = /^data:image\/(png|jpeg|jpg|webp);base64,/;
-const IMG_MAX_BYTES = 6 * 1024 * 1024;   // base64 解码后上限
+const IMG_MAX_BYTES = 6 * 1024 * 1024;   // 单张 base64 解码后上限
+const IMG_MAX_COUNT = 3;                 // 单次最多 3 张 JD 截图
 
 async function handleJdOcr(body) {
   if (CFG.mode !== 'deepseek') {
     return { status: 503, payload: { ok: false, code: 'NO_KEY', message: '截图识别需要服务端配置 DEEPSEEK_API_KEY（local-mock 不支持图片）', mode: 'local-mock' } };
   }
-  const image = body && body.image;
-  if (!image || !IMG_MIME_OK.test(image)) {
-    return { status: 400, payload: { ok: false, code: 'BAD_INPUT', message: '缺少 image 或不是 data:image/…;base64, 格式' } };
+  /* 新契约 images: string[]；旧单图字段 image 仍兼容，便于老前端/脚本调用 */
+  const images = body && (Array.isArray(body.images)
+    ? body.images
+    : (body.image ? [body.image] : []));
+  if (!images.length || images.length > IMG_MAX_COUNT) {
+    return { status: 400, payload: { ok: false, code: 'BAD_INPUT', message: '请上传 1-' + IMG_MAX_COUNT + ' 张 JD 截图（images 数组）' } };
   }
-  const b64 = image.slice(image.indexOf(',') + 1);
-  const approxBytes = Math.floor(b64.length * 3 / 4);
-  if (approxBytes > IMG_MAX_BYTES) {
-    return { status: 400, payload: { ok: false, code: 'IMAGE_TOO_LARGE', message: '图片过大（解码后约 ' + Math.round(approxBytes / 1024) + ' KB，上限 6 MB）' } };
+  const sizes = [];
+  for (let i = 0; i < images.length; i++) {
+    const image = images[i];
+    if (typeof image !== 'string' || !IMG_MIME_OK.test(image)) {
+      return { status: 400, payload: { ok: false, code: 'BAD_INPUT', message: '第 ' + (i + 1) + ' 张不是 data:image/…;base64, 格式' } };
+    }
+    const b64 = image.slice(image.indexOf(',') + 1);
+    const approxBytes = Math.floor(b64.length * 3 / 4);
+    if (approxBytes > IMG_MAX_BYTES) {
+      return { status: 400, payload: { ok: false, code: 'IMAGE_TOO_LARGE', message: '第 ' + (i + 1) + ' 张图片过大（解码后约 ' + Math.round(approxBytes / 1024) + ' KB，上限 6 MB）' } };
+    }
+    sizes.push(approxBytes);
   }
 
   try {
@@ -775,8 +835,8 @@ async function handleJdOcr(body) {
       messages: [
         { role: 'system', content: PROMPT_JDOCR },
         { role: 'user', content: [
-          { type: 'text', text: JSON.stringify({ instruction: '请转录图片中的岗位描述' }) },
-          { type: 'image_url', image_url: { url: image } }
+          { type: 'text', text: JSON.stringify({ instruction: '请按顺序转录以下 ' + images.length + ' 张 JD 截图', count: images.length }) },
+          ...images.map(image => ({ type: 'image_url', image_url: { url: image } }))
         ] }
       ],
       response_format: { type: 'json_object' },
@@ -788,10 +848,10 @@ async function handleJdOcr(body) {
     const raw = (completion.choices[0].message.content || '').trim();
     const parsed = parseJsonLoose(raw);
     const jd = String(parsed.jd || '').trim();
-    writeLog({ ok: true, stage: 'jd-ocr', inputSizes: { imageKB: Math.round(approxBytes / 1024) },
+    writeLog({ ok: true, stage: 'jd-ocr', inputSizes: { imageCount: images.length, imageKBs: sizes.map(s => Math.round(s / 1024)) },
       jdLen: jd.length, reason: parsed.reason || '', usage: completion.usage || null });
     if (!jd) {
-      return { status: 200, payload: { ok: false, code: 'OCR_EMPTY', message: parsed.reason || '未能从截图中识别出 JD 正文，请换一张更清晰的截图或直接粘贴文本' } };
+      return { status: 200, payload: { ok: false, code: 'OCR_EMPTY', message: parsed.reason || '未能从截图中识别出 JD 正文，请换更清晰的截图或直接粘贴文本' } };
     }
     return { status: 200, payload: { ok: true, jd, provider: 'deepseek', model: CFG.model } };
   } catch (err) {
@@ -989,8 +1049,9 @@ const server = http.createServer(async (req, res) => {
 
 /* 供质量门禁直接 require 校验器，不启动 HTTP 服务 */
 module.exports = { CFG, SCHEMA, validateAnalysis, parseJsonLoose, repairJsonText,
-  insertMissingClosers, liftStrayRewriteMeta,
-  balanceClosers, normalizeStructure, normalizeSummary, classify, keyMask, parseEnvText, healthFlags, accessAllowed };
+  insertMissingClosers, liftStrayRewriteMeta, stripPrematureRootClose, repairStructural,
+  balanceClosers, normalizeStructure, normalizeSummary, normalizePeriods, todayStr,
+  classify, keyMask, parseEnvText, healthFlags, accessAllowed };
 
 if (require.main === module) {
   server.listen(CFG.port, () => {
