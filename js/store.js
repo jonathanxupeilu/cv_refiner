@@ -20,6 +20,7 @@
     sampleLoaded: false,
     answers: {},     // probeId -> 用户回答
     bullets: {},     // probeId -> 生成的 bullet（可编辑）
+    bulletSrc: {},   // probeId -> 来源：model / skeleton / local / edited（badcase #16/#17：兜底不得冒充模型产出）
     resumeOverrides: {}, // style -> 用户在导出预览中保存的编辑版简历文本
     style: 'balanced',
     exportKind: 'resume',
@@ -99,6 +100,7 @@
       sampleLoaded: state.sampleLoaded,
       answers: state.answers,
       bullets: state.bullets,
+      bulletSrc: state.bulletSrc,
       resumeOverrides: state.resumeOverrides,
       style: state.style,
       exportKind: state.exportKind,
@@ -193,6 +195,7 @@
       /* 手填内容跨版本也保：重新分析后 probe id 若对上，旧回答直接可用；对不上也不显示 */
       state.answers = isObj(snap.answers) ? snap.answers : {};
       state.bullets = isObj(snap.bullets) ? snap.bullets : {};
+      state.bulletSrc = isObj(snap.bulletSrc) ? snap.bulletSrc : {};
       state.resumeOverrides = isObj(snap.resumeOverrides) ? snap.resumeOverrides : {};
 
       if (hadResults) {
@@ -235,6 +238,7 @@
         s.sampleLoaded = true;
         s.answers = {};
         s.bullets = {};
+        s.bulletSrc = {};
         s.resumeOverrides = {};
       });
     },
@@ -263,11 +267,13 @@
       RE.store.update(function (s) {
         s.answers[id] = value;
         if (s.bullets[id] != null) delete s.bullets[id]; // 回答变更后旧 bullet 失效
+        if (s.bulletSrc[id] != null) delete s.bulletSrc[id];
       }, false);
     },
 
+    /* 用户手改 bullet 文本：来源即变为「手动编辑」，不再声称是模型/骨架原样 */
     setBulletText: function (id, value) {
-      RE.store.update(function (s) { s.bullets[id] = value; }, false);
+      RE.store.update(function (s) { s.bullets[id] = value; s.bulletSrc[id] = 'edited'; }, false);
     },
 
     setRuntime: function (rt) {
@@ -287,11 +293,12 @@
       return RE.ai.generateBullet(probe, s.answers[id], {
         position: s.analysis ? s.analysis.meta.position : s.materials.position,
         jd: s.materials.jd
-      }).then(function (bullet) {
-        RE.store.update(function (st) { st.bullets[id] = bullet; });
+      }).then(function (res) {
+        RE.store.update(function (st) { st.bullets[id] = res.text; st.bulletSrc[id] = res.src; });
       });
     },
 
+    /* 返回各来源计数，供上层汇总提示（模型/骨架/本地兜底各几条），兜底情况必须让用户看见 */
     generateAllBullets: function () {
       var s = RE.store.state;
       var probes = (s.analysis && s.analysis.probes) || [];
@@ -303,11 +310,15 @@
         });
       })).then(function (list) {
         RE.store.update(function (st) {
-          probes.forEach(function (p, i) { st.bullets[p.id] = list[i]; });
+          probes.forEach(function (p, i) { st.bullets[p.id] = list[i].text; st.bulletSrc[p.id] = list[i].src; });
           st.bulletBusy = false;
         });
+        var count = { model: 0, skeleton: 0, local: 0 };
+        list.forEach(function (r) { if (count[r.src] != null) count[r.src]++; });
+        return count;
       }).catch(function () {
         RE.store.update(function (st) { st.bulletBusy = false; });
+        return null;
       });
     },
 
@@ -365,7 +376,7 @@
         s.analyzeError = null;
         s.demoMode = true;
         s.market = defaultMarket();
-        s.answers = {}; s.bullets = {}; s.resumeOverrides = {};
+        s.answers = {}; s.bullets = {}; s.bulletSrc = {}; s.resumeOverrides = {};
         s.visited = { 1: true };
         s.currentStep = 1;
       });
@@ -375,7 +386,7 @@
       RE.store.update(function (s) {
         s.currentStep = 1; s.analyzed = false; s.analysis = null;
         s.analyzing = false; s.analyzePhase = 0;
-        s.answers = {}; s.bullets = {}; s.resumeOverrides = {}; s.style = 'balanced';
+        s.answers = {}; s.bullets = {}; s.bulletSrc = {}; s.resumeOverrides = {}; s.style = 'balanced';
         s.visited = { 1: true }; s.dialog = null;
         s.lastFallback = null; s.bulletBusy = false;
         s.analyzeError = null; s.demoMode = false;

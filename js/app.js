@@ -481,7 +481,15 @@
         S.generateBullet(el.getAttribute('data-id')); break;
       case 'gen-all':
         U.toast('正在生成 bullet…');
-        S.generateAllBullets().then(function () { U.toast('已生成全部 bullet'); });
+        S.generateAllBullets().then(function (count) {
+          if (!count) { U.toast('bullet 生成异常，可重试', false); return; }
+          var parts = [];
+          if (count.model) parts.push(count.model + ' 条模型生成');
+          if (count.skeleton) parts.push(count.skeleton + ' 条示范骨架（未填回答）');
+          if (count.local) parts.push(count.local + ' 条本地兜底（未走模型）');
+          /* 兜底占比不为零时用警示样式：来源构成必须被看见（badcase #16/#17） */
+          U.toast('生成完成：' + (parts.join(' · ') || '0 条'), count.local > 0 || !count.model);
+        });
         break;
       case 'verify':
         U.toast('正在用官方兼容 SDK 验证连接…');

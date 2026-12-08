@@ -870,6 +870,24 @@ function todayStr(d) {
   return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
 }
 
+/* /api/bullet 落盘（badcase #14/#15 取证前置）：每次生成写一行 JSONL，供
+   `npm run test:bullet -- --live` 回放机判。logs/ 已被 gitignore/.dockerignore/打包三处排除，
+   简历原文与答案属用户内容，只留本地。滚动保留最近 200 条，防无限增长。 */
+/* prompt 版本指纹：同一份日志里能区分「改 prompt 前 / 后」的样本，归因不混。 */
+const BULLET_PROMPT_TAG = crypto.createHash('sha1').update(PROMPT_BULLET).digest('hex').slice(0, 8);
+
+function writeBulletLog(record) {
+  try {
+    fs.mkdirSync(LOGS, { recursive: true });
+    const file = path.join(LOGS, 'bullet-last.jsonl');
+    const line = JSON.stringify(Object.assign({ at: new Date().toISOString(), mode: CFG.mode, model: CFG.model, promptTag: BULLET_PROMPT_TAG }, record));
+    let buf = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '';
+    buf += line + '\n';
+    const keep = buf.split('\n').filter(Boolean).slice(-200).join('\n');
+    fs.writeFileSync(file, keep + '\n');
+  } catch (e) { /* 日志失败不影响主链路 */ }
+}
+
 async function handleBullet(body) {
   if (CFG.mode !== 'deepseek') {
     return { status: 503, payload: { ok: false, code: 'NO_KEY', message: '未配置 Key，前端使用本地 mock 生成 bullet' } };
@@ -881,6 +899,11 @@ async function handleBullet(body) {
     probe: { category: probe.category, question: probe.question, why: probe.why, hint: probe.hint, bullet: probe.bullet },
     answer: answer || ''
   });
+  const t0 = Date.now();
+  const log = (rec) => writeBulletLog(Object.assign({
+    probeId: probe.id || '', question: probe.question || '', why: probe.why || '',
+    skeleton: probe.bullet || '', answer: answer || '', elapsedMs: Date.now() - t0
+  }, rec));
   try {
     /* bullet 是纯文本，不用 JSON 模式 */
     const completion = await makeClient().chat.completions.create({
@@ -895,9 +918,11 @@ async function handleBullet(body) {
       .replace(/^```[\s\S]*?\n?/, '').replace(/```$/, '').trim()
       .replace(/^[-*•]\s*/, '').replace(/^["「「]|["」」]$/g, '');
     if (!text) throw new Error('模型返回空 bullet');
+    log({ ok: true, bullet: text, provider: 'deepseek' });
     return { status: 200, payload: { ok: true, bullet: text, provider: 'deepseek' } };
   } catch (err) {
     const c = classify(err);
+    log({ ok: false, code: c.code || 'UPSTREAM_ERROR' });
     return { status: 502, payload: Object.assign({ ok: false }, c) };
   }
 }

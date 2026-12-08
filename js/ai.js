@@ -205,12 +205,14 @@
   /* 供「主动查看离线示例」使用：示例数据永远不会被当作用户的分析结果 */
   RE.ai.buildMockAnalysis = buildAnalysis;
 
-  /* 基于追问回答生成可用 bullet（返回 Promise）。
-     无回答时直接用预置示范 bullet，不发请求（省 8 次调用）。
-     真实模型失败时静默回退到本地拼接，不打断填写流程。 */
+  /* 基于追问回答生成可用 bullet。返回 Promise<{text, src}>——src 是来源真值，
+     必须一路带到界面（badcase #16/#17：兜底产物曾与模型产出无法区分）。
+       model    = 真实 DeepSeek 生成
+       skeleton = 回答为空，按设计直接返回示范骨架（不发请求，省 8 次调用）
+       local    = 调用失败 / mock 模式，本地拼接兜底——不算模型结果，界面必须标注 */
   RE.ai.generateBullet = function (probe, answer, ctx) {
     var a = (answer || '').trim();
-    if (!a) return Promise.resolve(probe.bullet);
+    if (!a) return Promise.resolve({ text: probe.bullet, src: 'skeleton' });
     ctx = ctx || {};
 
     if (RE.runtime.mode === 'deepseek') {
@@ -218,15 +220,15 @@
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          probe: { category: probe.category, question: probe.question, why: probe.why, hint: probe.hint, bullet: probe.bullet },
+          probe: { id: probe.id, category: probe.category, question: probe.question, why: probe.why, hint: probe.hint, bullet: probe.bullet },
           answer: a, position: ctx.position || '', jd: ctx.jd || ''
         })
       })
         .then(function (r) { return r.json().then(function (p) { return (r.ok && p.ok && p.bullet) ? p.bullet : null; }); })
-        .then(function (bullet) { return bullet || mockBullet(probe, a); })
-        .catch(function () { return mockBullet(probe, a); });
+        .then(function (bullet) { return bullet ? { text: bullet, src: 'model' } : { text: mockBullet(probe, a), src: 'local' }; })
+        .catch(function () { return { text: mockBullet(probe, a), src: 'local' }; });
     }
-    return Promise.resolve(mockBullet(probe, a));
+    return Promise.resolve({ text: mockBullet(probe, a), src: 'local' });
   };
 
   function mockBullet(probe, answer) {

@@ -513,9 +513,17 @@
         dest.mode === 'replace' ? ' · <span style="color:var(--green)">已同步到最终简历</span>' :
         dest.mode === 'append' ? ' · <span style="color:var(--amber)">未自动写入简历，请手动合并</span>' :
         ' · <span class="txt-3">按设计不写入简历（进面试准备）</span>';
+      /* 来源徽标：模型生成 / 示范骨架（未填回答）/ 本地兜底（未走模型，可重试）/ 手动编辑
+         ——兜底产物不得与模型产出长得一样（badcase #16/#17） */
+      var src = (s.bulletSrc || {})[p.id];
+      var srcBadge =
+        src === 'model' ? ' ' + U.badge('模型生成', 'green') :
+        src === 'skeleton' ? ' ' + U.badge('示范骨架 · 未填回答', 'amber') :
+        src === 'local' ? ' ' + U.badge('本地兜底 · 未走模型，可重试', 'red') :
+        src === 'edited' ? ' ' + U.badge('已手动编辑', 'neutral') : '';
       var bulletBox = bul ?
         '<div class="bullet-box">' +
-          '<div class="bb-label">✦ 可用于简历的 bullet（可编辑）' + destLabel + '</div>' +
+          '<div class="bb-label">✦ 可用于简历的 bullet（可编辑）' + srcBadge + destLabel + '</div>' +
           '<textarea data-bullet="' + p.id + '" rows="3">' + esc(bul) + '</textarea>' +
           '<div class="btn-row mt8"><button class="btn xs" data-action="copy-bullet" data-id="' + p.id + '">复制这条</button></div>' +
         '</div>' : '';

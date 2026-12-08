@@ -7,6 +7,7 @@
     "start": "node server.js",
     "verify": "node scripts/verify.js",
     "test:json": "node scripts/check-json-repair.js",
+    "test:bullet": "node scripts/check-bullet.js",
     "test:session": "node scripts/check-session.js",
     "test:export": "node scripts/check-export.js",
     "test:market": "node scripts/check-market.js",
