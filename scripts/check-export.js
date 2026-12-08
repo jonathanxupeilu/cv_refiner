@@ -77,6 +77,7 @@ function metrics(mode, n) {
     zoom: out.zoom === '' || out.zoom === undefined ? null : Number(out.zoom),
     hasWork: num('haswork', 0),
     hasTip: num('hastip', 0),
+    edited: num('edited', 0),
     bareUrl: num('bareurl', 0),
     items: num('items', 0),
     error: out.error || ''
@@ -148,6 +149,23 @@ test('B02-b', '编辑态（单栏文本版）链接同样是 <a>', () => {
   expect(m.links === 3, '链接数 = ' + m.links + '（应为 3）');
   expect(m.unique === 3, '去重后链接数 = ' + m.unique);
   expect(m.bareUrl === 0, '存在裸 URL —— 这正是 2026-12-07 那次「点不动」的复现形态');
+});
+
+test('B05-a', '所见即所得快照：双栏样式与用户编辑同时保留', () => {
+  const m = metrics('wysiwyg');
+  expect(!m.error, '测试页报错：' + m.error);
+  expect(m.pages === 1, '.rr-page 数量 = ' + m.pages + '（应为 1，说明编辑快照走了双栏版式而非纯文本）');
+  expect(m.edited === 1, '编辑标记【手改】丢失——保存的 html 没被原样注入');
+  expect(m.hasWork === 1, '双栏结构丢失，没有「工作经历」板块');
+  expect(m.links === 3 && m.unique === 3, '编辑快照链接数 = ' + m.links + '/' + m.unique + '（应为 3/3）');
+});
+
+test('B05-b', '所见即所得快照真打 PDF：1 页、有文字层、有链接注释', () => {
+  const p = printPdf('wysiwyg', 0, 'wysiwyg');
+  expect(p.pages === 1, '页数 = ' + p.pages + '（应为 1）');
+  expect(p.fonts > 0, 'PDF 没有 /Font（文字被转成图形）');
+  expect(p.links >= 3, '链接注释 = ' + p.links + '（应 ≥ 3）');
+  expect(p.uris >= 3, '/URI 数量 = ' + p.uris + '（链接目标缺失）');
 });
 
 test('B03', '导出的 PDF 有文字层与链接注释', () => {

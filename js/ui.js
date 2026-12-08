@@ -74,13 +74,36 @@
     return '<div class="callout ' + (kind || '') + '">' + html + '</div>';
   };
 
+  /* 保存所见即所得编辑结果前的防御性清洗：contenteditable 里用户可能贴入/敲入
+     脚本标签、事件属性、javascript: 链接。只保留版式需要的 class/style/href/target/rel，
+     其余属性一律剥掉——交付 PDF 的 HTML 必须只含我们自己生成的结构。 */
+  UI.sanitizePrintHtml = function (html) {
+    var box = document.createElement('div');
+    box.innerHTML = html;
+    var drop = box.querySelectorAll('script,style,iframe,object,embed,link,meta,form,input,button');
+    for (var i = 0; i < drop.length; i++) drop[i].parentNode.removeChild(drop[i]);
+    var all = box.querySelectorAll('*');
+    for (var j = 0; j < all.length; j++) {
+      var el = all[j];
+      var attrs = Array.prototype.slice.call(el.attributes);
+      for (var k = 0; k < attrs.length; k++) {
+        var n = attrs[k].name.toLowerCase();
+        var keep = (n === 'class' || n === 'style' || n === 'href' || n === 'target' || n === 'rel');
+        if (!keep || n.indexOf('on') === 0 || (n === 'href' && /^\s*(javascript|data):/i.test(attrs[k].value))) {
+          el.removeAttribute(attrs[k].name);
+        }
+      }
+    }
+    return box.innerHTML;
+  };
+
   /* ---------- Dialog ---------- */
   UI.renderDialog = function (dialog) {
     var root = document.getElementById('dialog-root');
     if (!dialog) { root.innerHTML = ''; return; }
     root.innerHTML =
       '<div class="overlay" data-action="overlay">' +
-        '<div class="dialog" data-stop="1">' +
+        '<div class="dialog' + (dialog.wysiwyg ? ' wide' : '') + '" data-stop="1">' +
           '<div class="dlg-head">' +
             '<div><div class="dlg-title">' + UI.esc(dialog.title) + '</div>' +
             (dialog.sub ? '<div class="dlg-sub">' + UI.esc(dialog.sub) + '</div>' : '') + '</div>' +
@@ -88,7 +111,18 @@
           '</div>' +
           '<div class="dlg-body">' +
             (dialog.note ? '<div class="callout warn" style="margin-bottom:14px">' + dialog.note + '</div>' : '') +
-            (dialog.editable
+            (dialog.wysiwyg
+              ? '<div class="dlg-edit-hint">直接点进双栏版式改文字；「保存」后 PDF 保留这套样式，复制取编辑后的文本。' +
+                '「100%」按真实字号改字，「整页」通览全页（字会小）。</div>' +
+                '<div class="wzoom-bar">' +
+                  '<button class="btn ghost xs" data-action="wzoom-out" aria-label="缩小">−</button>' +
+                  '<span id="wzoom-label">—</span>' +
+                  '<button class="btn ghost xs" data-action="wzoom-in" aria-label="放大">＋</button>' +
+                  '<button class="btn ghost xs" data-action="wzoom-100">100%</button>' +
+                  '<button class="btn ghost xs" data-action="wzoom-fit">整页</button>' +
+                '</div>' +
+                '<div class="dlg-wysiwyg-wrap"><div id="export-edit-root" contenteditable="true" spellcheck="false">' + dialog.html + '</div></div>'
+              : dialog.editable
               ? '<div class="dlg-edit-hint">内容可直接编辑，复制以编辑后的文本为准。</div>' +
                 '<textarea id="export-text" class="dlg-edit" spellcheck="false">' + UI.esc(dialog.text) + '</textarea>'
               : '<pre id="export-pre">' + UI.esc(dialog.text) + '</pre>') +

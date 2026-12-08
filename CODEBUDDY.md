@@ -29,9 +29,11 @@ npm start          # 启动服务，默认 http://localhost:5173（改 .env 的 
 npm run verify     # 程序化验证：GET /api/health + /api/verify（需先启动服务）
 npm run pack       # 生成干净部署包 deploy-package/（排除 .env/logs/node_modules/_*.js）
 npm run eval       # 规则评测回归：跑 L1-L4 + 存快照 + 与上次对比退化（详见 docs/README-eval.md）
-npm run test:export # 交付链路回归：真打 PDF，查文字层 / 链接注释 / 页数（4 条 B 系列 badcase）
+npm run test:export # 交付链路回归：真打 PDF，查文字层 / 链接注释 / 页数（5 条 B 系列 badcase，含所见即所得）
 npm run test:market # 市场分析契约回归：结构 / 诚实性 / 渲染 / 简历三出口 / Python 引擎（25 项，不联网）
 npm run test:market:live # 真 spawn 一次 market_research 的 CLI（挑已缓存公司，3–60 秒）
+npm run test:json  # JSON 结构修复管线回归（脱敏合成样本）
+npm run test:session # 会话持久化回归：localStorage 快照 / 恢复 / 版本降级 / 空白 / 配额降级（不联网）
 
 # 单文件运行（无任何测试框架，验证走 /api/verify 与手动验收）
 FORCE_MOCK=1 node server.js   # 强制本地 mock 模式，离线开发用
@@ -56,11 +58,11 @@ FORCE_MOCK=1 node server.js   # 强制本地 mock 模式，离线开发用
 
 - `data.js` — 单一真源：示例输入 `RE.sample`、风格 `RE.styles`、mock 分析结果 `RE.mock`（**Golden Dataset**，作为真实模型的评测基线保留，必须持续通过 `validateAnalysis` 全量校验）。
 - `ai.js` — AI 能力层（唯一可替换点）：`RE.ai.detect/createProvider/generateBullet/buildEffectiveResume/buildExportText/extractJdFromImage`。双 provider：`deepseek`（真实调用）与 `local-mock`（离线基线），两者共用同一份 `analyze.schema.json` 契约。`RE.ai.buildEffectiveResume(analysis, bullets)` 是最终简历的单一合成入口：把第 5 步生成/编辑的 bullet 按「probe.bullet ↔ resumeBase bullet」相似度就地替换占位符，未命中的不进交付简历（仅在第 5 步提示手动合并），`trace` 记录每条去向供归因；`renderResume` / `buildResumeText` / `buildExportText` 都必须经它取数。
-- `store.js` — 极简状态容器：全局单 state，`update(mutator, shouldRender)`；输入场景传 `shouldRender=false` 避免失焦。
-- `ui.js` — 无框架 UI 原子组件（纯函数 → HTML 字符串），`esc()` 转义。`renderDialog` 支持 `editable`：`editable:true` 时渲染可编辑 `<textarea>`（输入只写 state、不重渲染以免失焦，复制取最新文本），底部「保存」按钮把编辑文本写入 `S.state.resumeOverrides[style]`（按风格隔离），后续复制 / PDF 导出优先使用；第 6 步提供「恢复结构化版本」清除覆盖。验证连接等只读 dialog 仍用 `<pre>`、且不显示保存按钮。
+- `store.js` — 极简状态容器：全局单 state，`update(mutator, shouldRender)`；输入场景传 `shouldRender=false` 避免失焦。每次 update 防抖落盘 localStorage（`re.session.v1`），首渲染前 `RE.store.restore()` 回填——刷新/改前端后不再从零重填。白名单持久化（弹窗/忙标记不落盘、JD 截图 dataURL 不落盘），契约版本对不上时只保材料层、显式丢弃旧分析结果（绝不让旧结果冒充新输出）。
+- `ui.js` — 无框架 UI 原子组件（纯函数 → HTML 字符串），`esc()` 转义。`renderDialog` 两种编辑态：① `editable:true`（非简历类）渲染可编辑 `<textarea>`，输入只写 state、不重渲染以免失焦；② `wysiwyg:true`（仅最终简历）把黄黑双栏模板本体（`renderResumePrintable` 输出的 `.rr-page`）放进 `contenteditable` 让用户点字直改，复制/保存前从编辑节点派生纯文本。底部「保存」把结果写入 `S.state.resumeOverrides[style]`（按风格隔离），后续复制 / PDF 导出优先使用；第 6 步「恢复结构化版本」清除覆盖。`sanitizePrintHtml()` 在保存前剥掉 contenteditable 可能带进的脚本/事件属性。验证连接等只读 dialog 仍用 `<pre>`、不显示保存按钮。
 - `steps.js` — 8 个流程步骤的视图层；`app.js` — 布局渲染/导航/事件委托/分析编排。
 - `market.js` — 市场分析 Skill 的前端调用层：`RE.market.run/abs/download`。分析成功后由 `app.js` 顺带触发，结果写入 `state.market`；报告链接经 `RE.reportLink.getUrl()` 进入简历（页面头部 / 复制文本 / PDF 左栏同一取数入口，见下方「三出口」约束）。
-- **PDF 导出**：零依赖方案——`#print-root` 打印专用容器 + `@media print`（styles.css）+ `window.print()`，浏览器「另存为 PDF」即交付文件；不引入 jsPDF/CDN。**打印版式为黄黑双栏 A4 单页**（`RE.steps.renderResumePrintable`，js/steps.js），版式参数移植自 resume-expert Skill `assets/resume-template`（delivery-spec v1）：左栏 51mm = 求职意向→核心优势（=`resumeBase.skills`）→联系方式（contact 按「·」拆段、邮箱/手机打标签、附 `RE.portfolio` 链接）→教育背景；右栏 = 黄色姓名横幅（tagline=`capabilityByStyle` 前 5 项）→职业摘要→工作经历（公司名尾括号自动拆为灰色业务说明）→项目经历。取数仍必须经 `buildEffectiveResume`；第 6 步页面渲染与复制文本保持单栏原样。用户保存的编辑版（`resumeOverrides`）仍按纯文本打印、不套此版式。CSS 挂在 `.rr-page` 作用域下避免与 `.resume` 冲突；改任何间距/字号后必须重验「打印为 1 页」（Skill 侧单页纪律同样适用）。验证方法：Node 离线渲染 markup → Edge headless `--print-to-pdf` → 数 `/Type /Page`。
+- **PDF 导出**：零依赖方案——`#print-root` 打印专用容器 + `@media print`（styles.css）+ `window.print()`，浏览器「另存为 PDF」即交付文件；不引入 jsPDF/CDN。**打印版式为黄黑双栏 A4 单页**（`RE.steps.renderResumePrintable`，js/steps.js），版式参数移植自 resume-expert Skill `assets/resume-template`（delivery-spec v1）：左栏 51mm = 求职意向→核心优势（=`resumeBase.skills`）→联系方式（contact 按「·」拆段、邮箱/手机打标签、附 `RE.portfolio` 链接）→教育背景；右栏 = 黄色姓名横幅（tagline=`capabilityByStyle` 前 5 项）→职业摘要→工作经历（公司名尾括号自动拆为灰色业务说明）→项目经历。取数仍必须经 `buildEffectiveResume`；第 6 步页面渲染保持单栏原样。**编辑版走所见即所得（badcase B05）**：`resumeOverrides[style]` 存 `{html,text}`——`html` 是编辑后的 `.rr-page` 双栏快照、`fillPrintRoot` 命中即原样注入（样式与链接一并保留），`text` 是同快照派生的纯文本、供复制与 `buildResumeText`。旧口径的纯字符串覆盖层（历史 localStorage 会话）经 `RE.ai.normalizeResumeOverride` 归一为 `{text, html:''}`，仍走单栏 `renderResumeTextToHtml`。CSS 挂在 `.rr-page` 作用域下避免与 `.resume` 冲突；改任何间距/字号后必须重验「打印为 1 页」（Skill 侧单页纪律同样适用）。验证方法：Node 离线渲染 markup → Edge headless `--print-to-pdf` → 数 `/Type /Page`。
 - **JD 截图上传**：canvas 压缩（长边 1600px / JPEG 0.82，data: URL 不污染画布，file:// 可用）→ `/api/jd-ocr`；最多 3 张（前端 input `multiple` + 累计上限，后端 `images` 数组校验并兼容旧 `image` 字段），按输入顺序一次送模型，提示词负责跨图去重与拼接；模型不支持图片时按 `VISION_UNSUPPORTED` 明确提示粘贴文本。
 
 ### 提示词（prompts/，数据文件而非代码常量）
@@ -105,7 +107,7 @@ FORCE_MOCK=1 node server.js   # 强制本地 mock 模式，离线开发用
 ## 关键约束（违反会导致已踩过的坑复发）
 
 - 推送前脱敏门禁：全局 `pre-push` hook（`~/.git-hooks/pre-push`）会扫描所有受 git 跟踪的文件，命中 `~/.git-sensitive-patterns`（全局）或 `.git/info/sensitive-patterns`（项目本地）中的规则时阻止推送。敏感词清单只存本地、不进仓库；被拦下时先脱敏，**不要绕过 hook**。
-- 用户 bullet 回流：第 5 步的 `S.state.bullets` 不写回分析契约，只在渲染/导出时经 `RE.ai.buildEffectiveResume` 合入最终简历。任何新增的最终简历出口（页面渲染 / 复制文本 / PDF）都必须透传 `s.bullets`，否则「补充资料不生效、X/Y/N 占位符仍在」的 bug 会复发。简历文本出口还须透传 `s.resumeOverrides`（用户在导出预览中点「保存」的编辑版），否则保存操作对该出口不生效；同时 `startAnalyze` 与 `setAnalyzeError` 必须清空 `resumeOverrides`，否则上一轮保存的文本（尤其离线示例预览）会覆盖新分析结果，表现为「导出结果是 mock 数据」。
+- 用户 bullet 回流：第 5 步的 `S.state.bullets` 不写回分析契约，只在渲染/导出时经 `RE.ai.buildEffectiveResume` 合入最终简历。任何新增的最终简历出口（页面渲染 / 复制文本 / PDF）都必须透传 `s.bullets`，否则「补充资料不生效、X/Y/N 占位符仍在」的 bug 会复发。简历文本出口还须透传 `s.resumeOverrides`（用户在导出预览中点「保存」的编辑版，形状 `{html,text}`：PDF 用 html、复制用 text，读取一律经 `RE.ai.normalizeResumeOverride` 兼容历史字符串），否则保存操作对该出口不生效；同时 `startAnalyze` 与 `setAnalyzeError` 必须清空 `resumeOverrides`，否则上一轮保存的文本（尤其离线示例预览）会覆盖新分析结果，表现为「导出结果是 mock 数据」。
 - 报告链接三出口：简历头部 / 复制文本 / PDF 左栏三处都从 `RE.reportLink.getUrl()` 取数，优先级 `materials.reportUrl`（用户托管后的永久地址）> `state.market.url`（自动生成的 `/report/<id>`）。它返回的必须是**绝对 URL**（`RE.market.abs` 拼 `location.origin`），`file://` 直开时返回空 → 整行不渲染，而不是渲染一条打不开的死链。新增任何简历出口都要接这个函数，`npm run test:market` 有 7 项断言专盯这里。
 - 报告存储：报告落盘在 `reports/<id>.json`（builtin）或 `reports/<id>.html`（python）（已 gitignore、`.dockerignore`、`pack-deploy.js` 三处排除，静态服务也屏蔽）。`GET /report/:id` 先找 `.html` 原样吐出，找不到再用 `.json` 渲染。**容器重建会丢**，所以面板必须提供「下载 HTML」；这是已知残余风险，不要用「链接一定能长期打开」去承诺用户。
 - 永久报告链接的唯一填写位置是**第 1 步**「永久报告链接」输入框（`materials.reportUrl`）；第 2 步面板只显示状态与「去第 1 步填写」按钮。不要再把它塞回「已生成」分支里 —— 报告没生成过的人会找不到入口（用户实际反馈过）。

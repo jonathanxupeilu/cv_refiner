@@ -576,9 +576,11 @@
 
     var compare = U.section('修改前 / 修改后 对照', '01', items.length + ' 处重构', cards);
 
-    var savedResume = s.resumeOverrides && s.resumeOverrides[style];
-    var savedHtml = (typeof savedResume === 'string' && savedResume.trim())
-      ? '<span class="badge green">已应用手动编辑版 · 复制与 PDF 导出使用编辑内容</span>' +
+    var savedResume = RE.ai.normalizeResumeOverride(s.resumeOverrides && s.resumeOverrides[style]);
+    var savedHtml = savedResume
+      ? '<span class="badge green">' + (savedResume.html
+            ? '已应用手动编辑版 · PDF 保留双栏样式'
+            : '已应用手动编辑版 · 纯文本旧口径') + '</span>' +
         '<button class="btn xs" data-action="clear-resume-override">恢复结构化版本</button>'
       : '';
     var final = U.section('最终简历（优化版）', '02', esc(styleObj.label),

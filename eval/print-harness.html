@@ -14,7 +14,8 @@
 
     ?mode=   idle     未完成分析（期望输出说明文案，不是白纸）
              printable 已分析、未编辑（走 renderResumePrintable）
-             edited    已分析、第 6 步改过（走 renderResumeTextToHtml）
+             edited    已分析、旧口径纯文本覆盖层（走 renderResumeTextToHtml，单栏）
+             wysiwyg   已分析、所见即所得编辑快照（{html,text}，PDF 注入带样式 .rr-page）
              long      已分析、内容溢出（验证 fitToOnePage 缩放）
     ?n=      long 模式追加的 bullet 条数
   -->
@@ -66,6 +67,7 @@
           zoom: page ? (page.style.zoom || '1') : '',
           hasWork: html.indexOf('工作经历') >= 0 ? 1 : 0,
           hasTip: html.indexOf('尚未生成简历') >= 0 ? 1 : 0,
+          edited: html.indexOf('【手改】') >= 0 ? 1 : 0,
           /* 去掉所有 <a> 之后再找裸 URL：命中即说明有链接被渲染成死文本 */
           bareUrl: /https?:\/\/\S+/.test(html.replace(/<a\b[\s\S]*?<\/a>/g, '')) ? 1 : 0,
           items: el.querySelectorAll('.rr-page li').length
@@ -91,6 +93,15 @@
             }
             if (mode === 'edited') {
               s.resumeOverrides[s.style] = RE.ai.buildResumeText(a, s.style, s.bullets);
+            }
+            if (mode === 'wysiwyg') {
+              // 模拟所见即所得保存：带样式的 .rr-page 快照（注入一个「【手改】」标记代表用户编辑）+ 派生纯文本
+              var styled = RE.steps.renderResumePrintable(a, s.style, s.bullets)
+                .replace('class="summary">', 'class="summary">【手改】');
+              s.resumeOverrides[s.style] = {
+                html: styled,
+                text: RE.ai.buildResumeText(a, s.style, s.bullets)
+              };
             }
           }, false);
 

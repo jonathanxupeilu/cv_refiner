@@ -24,11 +24,18 @@
       "fix": {
         "commit": "0277566",
         "summary": "抽出 fillPrintRoot()，按钮与 beforeprint 事件共用；afterprint 清空，避免换风格后打到旧内容；未分析时输出说明文案而不是白纸。",
-        "files": ["js/app.js", "styles.css"]
+        "files": [
+          "js/app.js",
+          "styles.css"
+        ]
       },
       "guard": {
         "mechanism": "window.beforeprint 里「容器为空就补填充」，任何来源的打印都走同一条渲染路径。",
-        "checks": ["B01-a", "B01-b", "B01-c"]
+        "checks": [
+          "B01-a",
+          "B01-b",
+          "B01-c"
+        ]
       },
       "status": "fixed",
       "residualRisk": "嵌入式预览面板（应用右侧窗口）里 window.print() 可能不弹或弹空白，需在独立浏览器标签页打印。"
@@ -44,11 +51,18 @@
       "fix": {
         "commit": "ac461e3",
         "summary": "在已转义的行上识别 URL 并包成 <a href>，href 与显示文本同源；正则排除中文标点，避免句末「。」被吃进 URL。",
-        "files": ["js/steps.js", "styles.css"]
+        "files": [
+          "js/steps.js",
+          "styles.css"
+        ]
       },
       "guard": {
         "mechanism": "两条导出路径都必须产出 <a href>；断言同时检查「链接数=3」和「<a> 之外没有裸 URL」。",
-        "checks": ["B02-a", "B02-b", "B03"]
+        "checks": [
+          "B02-a",
+          "B02-b",
+          "B03"
+        ]
       },
       "status": "fixed",
       "residualRisk": "左栏可用宽 39mm，长 URL 在 PDF 文本层会按版面折行，从 PDF 里复制出来是断的。要完整链接走「复制最终简历」出口（该出口 URL 单行完整）。"
@@ -64,11 +78,16 @@
       "fix": {
         "commit": "5a4b656",
         "summary": "导出前弹指引（明确不要选 Microsoft Print to PDF、要选「另存为 PDF」）+ 操作三步 + 保存后自查三条，可勾「下次不再提示」。",
-        "files": ["js/app.js", "js/ui.js"]
+        "files": [
+          "js/app.js",
+          "js/ui.js"
+        ]
       },
       "guard": {
         "mechanism": "PDF 字典层的三条硬指标：/Font 存在（有文字层）、/Subtype /Link ≥ 3（有链接）、/Type /Page = 1（没被页边距顶出去）。任一条不满足即判定为图片型 PDF。",
-        "checks": ["B03"]
+        "checks": [
+          "B03"
+        ]
       },
       "status": "mitigated",
       "residualRisk": "应用拦不住用户在打印对话框里手滑。指引可被「下次不再提示」跳过，属于人不看的风险，无法用代码消除。"
@@ -84,21 +103,58 @@
       "fix": {
         "commit": "bc80ceb",
         "summary": "fillPrintRoot 末尾调 fitToOnePage：离屏量出内容自然高度，超过 A4 就整页按比例 zoom（下限 0.85），不删内容；压到下限仍溢出则在 afterprint 提示删减 1–2 条。",
-        "files": ["js/app.js"]
+        "files": [
+          "js/app.js"
+        ]
       },
       "guard": {
         "mechanism": "溢出必触发缩放（zoom < 1）；缩放后页数仍为 1；严重溢出时 zoom 精确停在下限 0.85，不会缩到不可读。",
-        "checks": ["B04-a", "B04-b", "B04-c"]
+        "checks": [
+          "B04-a",
+          "B04-b",
+          "B04-c"
+        ]
       },
       "status": "fixed",
       "residualRisk": "内容超出一页 15% 以上时缩放下限救不回来，仍会 2 页，此时靠提示引导用户删减或换简洁风格（单栏同内容更省空间）。"
+    },
+    {
+      "id": "B05",
+      "stage": "导出",
+      "title": "预览里改了文字并保存后，PDF 掉回单栏纯文本，黄黑双栏没了",
+      "firstSeen": "2026-12-08",
+      "symptom": "第 8 步点「预览内容」改简历文案、点保存，再导出 PDF——双栏版式、黄色横幅全不见了，只剩一栏黑字。",
+      "evidence": "编辑版覆盖层只存纯文本字符串；fillPrintRoot 判到「有覆盖层」就切到 renderResumeTextToHtml（单栏）。双栏版式依赖「内容属于哪一栏哪一节」的结构，压成文字后无法还原——这是当时文档写明的取舍，但和用户「改字 + 保版式」的真实诉求相反。",
+      "rootCause": "编辑面（textarea 纯文本）与交付版式（结构驱动的双栏）是两套互斥表示：在纯文本上编辑，必然丢结构；保留结构的双栏就渲染不出来。",
+      "fix": {
+        "commit": "待提交",
+        "summary": "所见即所得：最终简历的预览/编辑对话框直接渲染 .rr-page 双栏版式（contenteditable，屏上 zoom 缩小仅供编辑、不写进 DOM），保存的覆盖层改为 {html, text}——PDF 原样注入 html 快照（样式与链接注释同在），复制用同源派生的 text。编辑区内粘贴强制转纯文本，保存前过 sanitizePrintHtml 剥脚本/事件属性；旧口径字符串覆盖层经 RE.ai.normalizeResumeOverride 统一收口，仍按单栏纯文本打印，不炸历史会话。",
+        "files": [
+          "js/app.js",
+          "js/ui.js",
+          "js/ai.js",
+          "js/steps.js",
+          "js/store.js",
+          "styles.css",
+          "eval/print-harness.html"
+        ]
+      },
+      "guard": {
+        "mechanism": "harness 新增 ?mode=wysiwyg：存带「【手改】」标记的编辑快照再渲染，断言 .rr-page 数=1、标记进了 print-root、三链接同源；并真打一份 PDF 核页数/文字层/链接注释。",
+        "checks": [
+          "B05-a",
+          "B05-b"
+        ]
+      },
+      "status": "fixed",
+      "residualRisk": "contenteditable 理论上可被误删结构（如整块拖删）：保存时空内容会被拒绝；快照内容变多仍由 fitToOnePage 兜底（下限 0.85，超限提示删减）。"
     }
   ],
   "regression": {
     "command": "node scripts/check-export.js",
     "npm": "npm run test:export",
     "requires": "本机装有 Edge 或 Chrome（headless 打印），可用 --browser=<exe> 或 BROWSER_BIN 指定",
-    "cost": "约 10–20 秒（拉起 5 次浏览器 + 打 2 份 PDF）",
+    "cost": "约 15–30 秒（拉起 7 次浏览器 + 打 3 份 PDF）",
     "negativeProof": "2026-12-07 做过注入验证：把编辑态链接化关掉 → B02-b 失败；把缩放下限从 0.85 提到 0.99 → B04-b（2 页）与 B04-c（zoom=0.99）失败。说明断言真的能抓住这三类回归，不是摆设。"
   }
 }

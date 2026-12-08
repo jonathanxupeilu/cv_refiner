@@ -448,6 +448,17 @@ a.btn { text-decoration: none; }
 .dlg-edit-hint { font-size: 11.5px; color: var(--ink-3); margin-bottom: 8px; }
 .dlg-body textarea.dlg-edit { width: 100%; box-sizing: border-box; display: block; font-family: var(--mono); font-size: 12px; line-height: 1.65; white-space: pre-wrap; word-break: break-word; background: var(--paper-2); border: 1px solid var(--rule); border-radius: var(--radius-sm); padding: 14px; margin: 0; min-height: 240px; max-height: 44vh; overflow-y: auto; color: var(--ink-2); resize: vertical; }
 .dlg-body textarea.dlg-edit:focus { outline: none; border-color: var(--accent); }
+
+/* 所见即所得编辑（badcase #14）：近全屏弹窗 + 用户可控缩放。
+   默认贴合可用宽度（宽屏即 100% 真实字号），−/＋/100%/整页 由 app.js 处理并记在 localStorage；
+   zoom 只作用于屏幕呈现、不写进 DOM——捕获的 innerHTML 仍是原始 210×297mm；
+   贴入内容强制纯文本由 app.js 的 paste 处理负责，属性清洗由 UI.sanitizePrintHtml 负责。 */
+.dialog.wide { width: min(1280px, 96vw); max-height: 94vh; }
+.wzoom-bar { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+.wzoom-bar #wzoom-label { min-width: 44px; text-align: center; font-size: 12px; font-weight: 600; color: var(--ink-2); }
+.dlg-wysiwyg-wrap { overflow: auto; max-height: 72vh; background: var(--paper-2); border: 1px solid var(--rule); border-radius: var(--radius-sm); padding: 12px; }
+.dlg-wysiwyg-wrap .rr-page { box-shadow: var(--shadow-lg); }
+#export-edit-root:focus { outline: none; }
 .dlg-foot { display: flex; align-items: center; justify-content: flex-end; gap: 10px; padding: 14px 22px; border-top: 1px solid var(--rule); }
 .dlg-foot .placeholder-note { margin-right: auto; font-size: 11.5px; color: var(--ink-3); }
 

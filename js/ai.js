@@ -356,11 +356,24 @@
   };
 
   /* 生成最终简历纯文本（用于导出 / 复制） */
+  /* 编辑版覆盖层统一取数入口。历史版本存的是纯字符串，新链路存 {html, text}：
+     html = 双栏打印版式的编辑快照（PDF 用），text = 从同一编辑结果提取的纯文本（复制用）。
+     所有出口必须经这里读，不再直接判 typeof === 'string'（badcase #14）。 */
+  RE.ai.normalizeResumeOverride = function (v) {
+    if (!v) return null;
+    if (typeof v === 'string') return v.trim() ? { text: v, html: '' } : null;
+    if (typeof v !== 'object') return null;
+    var text = String(v.text || '');
+    var html = String(v.html || '');
+    if (!text.trim() && !html.trim()) return null;
+    return { text: text, html: html };
+  };
+
   RE.ai.buildResumeText = function (analysis, style, ctx) {
     ctx = ctx || {};
     /* 用户保存的编辑版优先：手动修改后的简历直接成为交付文本 */
-    var saved = ctx.resumeOverrides && ctx.resumeOverrides[style];
-    if (typeof saved === 'string' && saved.trim()) return dedupeByRepeat(saved.split('\n')).join('\n');
+    var saved = RE.ai.normalizeResumeOverride(ctx.resumeOverrides && ctx.resumeOverrides[style]);
+    if (saved && saved.text.trim()) return dedupeByRepeat(saved.text.split('\n')).join('\n');
     var eff = RE.ai.buildEffectiveResume(analysis, ctx.bullets);
     var b = eff.resumeBase;
     var s = pick(style, b.summaryByStyle);

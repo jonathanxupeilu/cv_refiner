@@ -26,6 +26,8 @@
         '</div>' +
       '</div>';
     U.renderDialog(s.dialog);
+    /* 重渲染会重建编辑节点（如保存后刷新徽章），把缩放重新贴回去 */
+    if (s.dialog && s.dialog.wysiwyg) applyWzoom();
   }
 
   /* 离线示例预览：所有分析步骤顶部统一打醒目来源横幅，避免被误当成用户自己的结果 */
@@ -202,10 +204,15 @@
       el.innerHTML = '<div class="print-tip">尚未生成简历。<br />请先在第 1–5 步完成 JD 录入与 AI 分析，再导出 PDF。</div>';
       return null;
     }
-    var saved = (s.resumeOverrides || {})[s.style];
-    el.innerHTML = (typeof saved === 'string' && saved.trim())
-      ? RE.steps.renderResumeTextToHtml(saved)
-      : RE.steps.renderResumePrintable(s.analysis, s.style, s.bullets);
+    var ov = RE.ai.normalizeResumeOverride((s.resumeOverrides || {})[s.style]);
+    if (ov && ov.html) {
+      /* 所见即所得编辑快照：本身就是 .rr-page 双栏版式，直接注入，样式与链接原样保留 */
+      el.innerHTML = ov.html;
+    } else if (ov && ov.text.trim()) {
+      el.innerHTML = RE.steps.renderResumeTextToHtml(ov.text);   // 旧口径纯文本覆盖层，维持单栏纯文本打印
+    } else {
+      el.innerHTML = RE.steps.renderResumePrintable(s.analysis, s.style, s.bullets);
+    }
     return fitToOnePage();
   }
 
@@ -213,7 +220,42 @@
      .rr-page 用的是 min-height:297mm，内容一超就顶到第二页 —— 不裁字，只缩版。
      print-root 平时 display:none，量高度前要离屏展开。 */
   var A4_H_PX = 297 * 96 / 25.4;   /* 297mm 对应的 CSS 像素（96dpi） */
+  var A4_W_PX = 210 * 96 / 25.4;   /* 210mm，编辑区「适应宽度」用 */
   var FIT_MIN = 0.85;              /* 缩放下限：8.35pt × 0.85 ≈ 7.1pt，再小就伤可读性 */
+
+  /* ---------------- 所见即所得编辑区的缩放 ----------------
+     默认按弹窗可用宽度贴合（宽屏即 100% 真实字号，可读优先；放不下才缩）。
+     用户点 −/＋/100%/整页 后记住选择（localStorage），下次打开沿用。
+     zoom 是内联样式，不进 .rr-page 的 innerHTML —— 保存的快照始终 1:1。 */
+  var WZOOM_KEY = 're.wysiwyg.zoom';
+  var wzoom = 0;
+
+  function fitWidthZoom() {
+    var wrap = document.querySelector('.dlg-wysiwyg-wrap');
+    var avail = wrap ? wrap.clientWidth - 24 : 0;   /* 减掉 wrap 内边距 */
+    return avail > 0 ? Math.min(1, avail / A4_W_PX) : 1;
+  }
+
+  function fitHeightZoom() {
+    var wrap = document.querySelector('.dlg-wysiwyg-wrap');
+    var avail = wrap ? wrap.clientHeight - 24 : 0;
+    return avail > 0 ? Math.max(0.5, Math.min(1, avail / A4_H_PX)) : 0.62;
+  }
+
+  function applyWzoom(force) {
+    var root = document.getElementById('export-edit-root');
+    if (!root) return;
+    var z = force, auto = !force;
+    if (auto) {
+      try { z = Number(localStorage.getItem(WZOOM_KEY)); } catch (e) { z = 0; }
+      if (!(z >= 0.5 && z <= 2)) z = fitWidthZoom();
+    }
+    wzoom = Math.min(2, Math.max(0.5, Math.round(z * 100) / 100));
+    root.style.zoom = wzoom;
+    var lab = document.getElementById('wzoom-label');
+    if (lab) lab.textContent = Math.round(wzoom * 100) + '%';
+    if (!auto) { try { localStorage.setItem(WZOOM_KEY, String(wzoom)); } catch (e) {} }
+  }
 
   function fitToOnePage() {
     var root = document.getElementById('print-root');
@@ -365,10 +407,41 @@
   }
 
   /* ---------------- 复制 / Dialog ---------------- */
+  /* 从编辑后的双栏快照 HTML 派生纯文本（供复制 / buildResumeText 用），
+     在隔离容器里取 innerText，不碰正在编辑的活节点。 */
+  function deriveResumeText(html) {
+    var box = document.createElement('div');
+    box.innerHTML = html;
+    return (box.innerText || box.textContent || '').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+  }
+
+  /* 从当前 contenteditable 实时取快照（contenteditable 的输入同步落到 DOM，直接读即可） */
+  function readEditedHtml() {
+    var root = document.getElementById('export-edit-root');
+    return root ? U.sanitizePrintHtml(root.innerHTML) : '';
+  }
+
   function openCopy(kind) {
     var s = S.state;
     if (!s.analyzed) { U.toast('请先完成分析', false); return; }
     var labels = { resume: '最终简历', interview: '面试准备材料', full: '完整分析报告' };
+
+    /* 简历：所见即所得——在黄黑双栏模板本体上编辑，保存的快照带样式，PDF 原样渲染（badcase #14） */
+    if (kind === 'resume') {
+      var ov = RE.ai.normalizeResumeOverride((s.resumeOverrides || {})[s.style]);
+      var html = (ov && ov.html) || RE.steps.renderResumePrintable(s.analysis, s.style, s.bullets);
+      S.openDialog({
+        title: '预览 / 编辑最终简历',
+        sub: (labels[kind] || '内容') + ' · ' + s.analysis.meta.position + ' · 当前风格：' + U.styleLabel(s.style),
+        note: '<strong>所见即所得</strong>：直接点进下方双栏版式改文字，「保存」后 PDF 会保留这套黄黑双栏样式，复制则取编辑后的纯文本。想丢弃编辑、回到程序生成的版本，去第 6 / 8 步点「恢复结构化版本」。本次分析由 <b>' +
+              esc(s.analysis.meta.provider || 'local-mock') + '</b> 产出。',
+        wysiwyg: true,
+        editable: true,
+        html: html
+      });
+      return;
+    }
+
     var text = RE.ai.buildExportText(s.analysis, kind, { style: s.style, bullets: s.bullets, resumeOverrides: s.resumeOverrides });
     S.openDialog({
       title: '复制' + (labels[kind] || '内容'),
@@ -461,12 +534,36 @@
         S.update(function (st) { st.exportKind = el.getAttribute('data-kind'); }); break;
       case 'close-dialog':
         S.closeDialog(); break;
+      case 'wzoom-in':
+        applyWzoom(wzoom + 0.1); break;
+      case 'wzoom-out':
+        applyWzoom(wzoom - 0.1); break;
+      case 'wzoom-100':
+        applyWzoom(1); break;
+      case 'wzoom-fit':
+        applyWzoom(fitHeightZoom()); break;
       case 'do-copy':
-        U.copy((s.dialog && s.dialog.text) || ''); break;
+        if (s.dialog && s.dialog.wysiwyg) {
+          var chtml = readEditedHtml();
+          U.copy(deriveResumeText(chtml));
+        } else {
+          U.copy((s.dialog && s.dialog.text) || '');
+        }
+        break;
       case 'save-resume':
-        if (!s.dialog || !(s.dialog.text || '').trim()) { U.toast('内容为空，未保存', false); break; }
-        S.saveResumeOverride(s.dialog.text);
-        U.toast('已保存：后续复制与 PDF 导出将使用编辑后的版本');
+        if (s.dialog && s.dialog.wysiwyg) {
+          var ehtml = readEditedHtml();
+          var etext = deriveResumeText(ehtml);
+          if (!etext.trim()) { U.toast('内容为空，未保存', false); break; }
+          // 先同步 dialog 快照再触发重渲染，否则 renderDialog 会用旧 html 把编辑画面打回
+          s.dialog.html = ehtml;
+          S.saveResumeOverride({ html: ehtml, text: etext });
+          U.toast('已保存：PDF 用编辑后的双栏版式，复制用编辑后的文本');
+        } else {
+          if (!s.dialog || !(s.dialog.text || '').trim()) { U.toast('内容为空，未保存', false); break; }
+          S.saveResumeOverride(s.dialog.text);
+          U.toast('已保存：后续复制与 PDF 导出将使用编辑后的版本');
+        }
         break;
       case 'clear-resume-override':
         S.clearResumeOverride(); U.toast('已恢复结构化版本'); break;
@@ -492,6 +589,33 @@
       S.setBulletText(t.getAttribute('data-bullet'), t.value);
     } else if (t.id === 'export-text') {
       S.setDialogText(t.value);
+    } else if (t.closest && t.closest('#export-edit-root')) {
+      /* 所见即所得编辑：只把最新 DOM 同步进 dialog（不重渲染、不打断输入），
+         让外部事件（如市场分析完成）触发的整页重渲染不会打回未保存的编辑 */
+      var er = document.getElementById('export-edit-root');
+      if (S.state.dialog && er) S.state.dialog.html = er.innerHTML;
+    }
+  }
+
+  /* 所见即所得编辑区内的粘贴一律转纯文本：外部富文本/网页 HTML 会带脏标签，
+     破坏双栏结构且绕过「只改文字」的假设；纯文本粘贴进版式节点最安全。 */
+  function onPaste(e) {
+    var t = e.target;
+    if (!t || !t.closest || !t.closest('#export-edit-root')) return;
+    e.preventDefault();
+    var text = ((e.clipboardData || window.clipboardData) || {}).getData
+      ? ((e.clipboardData || window.clipboardData).getData('text/plain') || '')
+      : '';
+    if (!text) return;
+    if (document.execCommand) { document.execCommand('insertText', false, text); return; }
+    var sel = window.getSelection();
+    if (sel && sel.rangeCount) {
+      var r = sel.getRangeAt(0);
+      r.deleteContents();
+      r.insertNode(document.createTextNode(text));
+      r.setStartAfter(r.endContainer.lastChild || r.endContainer);
+      r.collapse(true);
+      sel.removeAllRanges(); sel.addRange(r);
     }
   }
 
@@ -510,13 +634,34 @@
   }
 
   /* ---------------- 启动 ---------------- */
+  /* 恢复结果提示：区分「连分析结果一起回来」/「只回资料、旧结果因契约升级被清」/「只回资料」 */
+  function announceRestore(r) {
+    if (!r) return;
+    var when = '';
+    if (r.savedAt) {
+      var d = new Date(r.savedAt);
+      var pad = function (n) { return (n < 10 ? '0' : '') + n; };
+      when = '（' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes()) + '）';
+    }
+    if (r.hadResults) {
+      U.toast('已恢复上次会话' + when + '，从第 ' + r.step + ' 步继续；如需新分析请回第 1 步点「开始分析」');
+    } else if (r.degraded) {
+      U.toast('输入材料已恢复，但上一轮分析因版本升级已清除，请重新点「开始分析」', false);
+    } else {
+      U.toast('已恢复上次填写的输入材料' + when + '，点「开始分析」继续');
+    }
+  }
+
   RE.app.init = function () {
     RE.ai.captureToken();          // URL ?token=… → sessionStorage，供后续 API 请求携带
     S.subscribe(renderApp);
     document.addEventListener('click', onClick);
     document.addEventListener('input', onInput);
     document.addEventListener('change', onChange);
+    document.addEventListener('paste', onPaste);
+    var restored = S.restore();    // 首渲染前回填上次会话（无快照则 no-op）
     renderApp(S.state);
+    announceRestore(restored);
     /* 启动即回读 provider，顶栏明示「当前到底是谁在分析」 */
     RE.ai.detect().then(function (rt) { S.setRuntime(rt); });
   };
