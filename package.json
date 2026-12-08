@@ -8,6 +8,8 @@
     "verify": "node scripts/verify.js",
     "test:json": "node scripts/check-json-repair.js",
     "test:bullet": "node scripts/check-bullet.js",
+    "test:merge": "node scripts/check-merge.js",
+    "test:src": "node scripts/check-src.js",
     "test:session": "node scripts/check-session.js",
     "test:export": "node scripts/check-export.js",
     "test:market": "node scripts/check-market.js",

@@ -34,6 +34,9 @@ npm run test:market # 市场分析契约回归：结构 / 诚实性 / 渲染 / �
 npm run test:market:live # 真 spawn 一次 market_research 的 CLI（挑已缓存公司，3–60 秒）
 npm run test:json  # JSON 结构修复管线回归（脱敏合成样本）
 npm run test:session # 会话持久化回归：localStorage 快照 / 恢复 / 版本降级 / 空白 / 配额降级（不联网）
+npm run test:bullet # 第 5 步 bullet 机判轨回归：数字出处 / 裸百分比 / 空答泄漏 / 格式（14 项，不联网；-- --live 回放现场落盘样本）
+npm run test:merge # 合并层回归：buildEffectiveResume 的 replace/skip/append/相邻去重/只读合成/孤儿键（6 项，不联网）
+npm run test:src   # 来源链路回归：generateBullet {text,src} 契约 + 徽标渲染 + 一键生成计数（9 项，不联网）
 
 # 单文件运行（无任何测试框架，验证走 /api/verify 与手动验收）
 FORCE_MOCK=1 node server.js   # 强制本地 mock 模式，离线开发用
